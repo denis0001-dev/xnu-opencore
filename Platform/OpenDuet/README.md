@@ -1,0 +1,46 @@
+# OpenDuet
+
+OpenCore's own UEFI for Snapdragon phones, in place of a Mu-Silicium built for each phone. (OpenCore's OpenDuet is
+UEFI on top of a PC's BIOS; this one is UEFI on top of a phone's ABL.)
+
+| File | What |
+| --- | --- |
+| `OpenDuet.S` | the arm64 Linux image header ABL checks, the drop from EL2 to EL1, the relocation, the stack, the vectors, the MMU switched on |
+| `OpenDuet.c` | the device tree read, the page tables, the payload put in place, the UEFI tables and services, the PE loader |
+| `Efi.h` | the UEFI tables and protocols as the specification lays them out |
+| `OpenDuet.ld` | one position-independent image from 0; its bss in the file, so the payload behind it is never under it |
+
+## The boot
+
+```
+fastboot boot boot.img
+  ABL: the kernel of boot.img decompressed -- OpenDuet, the payload behind it -- and started as Linux, x0 = the
+       phone's device tree (picked from the boot image's, the memory and reserved regions filled in by ABL)
+  OpenDuet:
+    1. the tree read: RAM (/memory), reserved regions (/reserved-memory, /memreserve/), PSCI's call, a PL011 (QEMU)
+    2. page tables, 1:1, 39 bits: the free RAM cached, the screen not cached, the reserved RAM not mapped at all (a
+       cached mapping of a protected region faults the moment the CPU reads ahead into it); MMIO below 4 GiB as device
+    3. the payload copied to its base (0xF0000000: where HakiOS's loader looks)
+    4. the UEFI: memory map, pages, pool, GOP (the framebuffer ABL left lit), stall, events, text out, reset (PSCI)
+    5. loader.efi from the payload, laid out and relocated as a PE32+ program, and started
+```
+
+What is per phone is not in the code but in the config block at 0x40 of the image (`struct duet_config`), which
+`Library/OcDuetLib.py` fills in when it packs: the screen (base, width, height, stride), the payload's place.
+
+## Seeing where it stopped
+
+| Stripe at the top of the screen | Done |
+| --- | --- |
+| white | OpenDuet started, the screen written with the MMU off |
+| blue | the page tables made, the MMU on |
+| green | the payload in place, the UEFI tables made |
+| yellow | the loader started (its own screen follows) |
+| red, the whole top | a fault, or a check that failed; on QEMU the reason is on the serial port |
+
+`opencore qemu EFI --duet` runs the same image in QEMU (`-kernel`, as ABL starts it), its log on the serial port.
+
+## Built
+
+`Library/OcDuetLib.py` (by `opencore build`): `clang --target=aarch64-none-elf -ffreestanding -fpie -mstrict-align`,
+`ld.lld -pie`, `llvm-objcopy -O binary` with the bss kept in the file.

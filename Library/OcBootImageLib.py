@@ -1,0 +1,161 @@
+"""What the phone's bootloader is given, and what is read from its own boot image.
+
+  payload    = "XNUP" container: loader.efi, kernel, ramdisk, boot arguments (HakiOS's mkpayload.py format)
+  boot image = Android boot image v0-v2 whose "kernel" is gzip(OpenDuet + payload) + the phone's device trees
+               (OcDuetLib.boot_image)
+  stock_dtbs = the device trees of the phone's own boot image, which ABL picks from and lays its overlays on
+"""
+from __future__ import annotations
+
+import hashlib
+import struct
+import zlib
+
+PAYLOAD_MAGIC = 0x50554E58                 # "XNUP"
+PAYLOAD_MAX = 0x04000000                   # the room the UEFI's memory map leaves for a payload
+BASE, KERNEL_OFFSET, RAMDISK_OFFSET, TAGS_OFFSET, DTB_OFFSET = 0x10000000, 0x8000, 0x01000000, 0x100, 0x01F00000
+PAGE = 2048
+RAMDISK = b'dummy'                         # a bootloader may refuse an image with no ramdisk; OpenDuet never reads it
+
+
+class ImageError(ValueError):
+    pass
+
+
+# --- payload ---------------------------------------------------------------------------------
+def payload(entries, cmdline: str = '', usb: bool = False) -> bytes:
+    """entries: (name, bytes) in order: loader.efi, kernel, ramdisk, identity..."""
+    body = bytearray()
+
+    def add(name, data):
+        if len(name.encode()) > 15:
+            raise ImageError(f'payload entry name too long: {name}')
+        body.extend(struct.pack('<16sII', name.encode(), len(data), 0))
+        body.extend(data)
+        body.extend(b'\0' * (-len(data) % 16))
+
+    for name, data in entries:
+        add(name, data)
+    if cmdline:
+        add('cmdline', cmdline.encode() + b'\0')
+    if usb:
+        add('usb', b'1\0')
+    body.extend(b'\0' * 24)
+    return struct.pack('<II', PAYLOAD_MAGIC, len(body)) + bytes(body)
+
+
+def payload_entries(blob: bytes) -> list[tuple[str, bytes]]:
+    magic, size = struct.unpack_from('<II', blob)
+    if magic != PAYLOAD_MAGIC:
+        raise ImageError('not an XNUP payload')
+    at, end, out = 8, 8 + size, []
+    while at + 24 <= end:
+        name, length, _ = struct.unpack_from('<16sII', blob, at)
+        name = name.rstrip(b'\0').decode()
+        if not name:
+            break
+        at += 24
+        out.append((name, blob[at:at + length]))
+        at += length + (-length % 16)
+    return out
+
+
+# --- the Android boot image ------------------------------------------------------------------
+def android_image(kernel: bytes, header_version: int = 1, dtb: bytes = b'') -> bytes:
+    """An Android boot image, header v0 to v4, as mkbootimg makes it. DTB goes into v2's dtb section; v0 and v1 carry
+    the trees appended to the kernel (the caller's), v3 and v4 have none: ABL takes them from vendor_boot."""
+    if header_version not in (0, 1, 2, 3, 4):
+        raise ImageError(f'header version {header_version}: 0 to 4 are made here')
+
+    def pad(data, page):
+        return data + b'\0' * (-len(data) % page)
+    if header_version >= 3:
+        # v3/v4: a 4K page, no addresses (ABL places everything), no second stage, no dtb (vendor_boot's)
+        header = struct.pack('<8s4I4I I1536s', b'ANDROID!', len(kernel), len(RAMDISK), 0,
+                             1580 + (4 if header_version == 4 else 0), 0, 0, 0, 0, header_version, b'')
+        if header_version == 4:
+            header += struct.pack('<I', 0)                   # signature_size: unsigned (an unlocked bootloader)
+        return pad(header, 4096) + pad(kernel, 4096) + pad(RAMDISK, 4096)
+    dtb = dtb if header_version == 2 else b''
+    sha = hashlib.sha1()
+    for part in (kernel, RAMDISK, b''):
+        sha.update(part)
+        sha.update(struct.pack('<I', len(part)))
+    if header_version >= 1:
+        sha.update(struct.pack('<I', 0))                  # (the recovery dtbo: none)
+    if header_version >= 2:
+        sha.update(dtb)
+        sha.update(struct.pack('<I', len(dtb)))
+    header = struct.pack('<8s10I16s512s32s1024s', b'ANDROID!', len(kernel), BASE + KERNEL_OFFSET, len(RAMDISK),
+                         BASE + RAMDISK_OFFSET, 0, 0, BASE + TAGS_OFFSET, PAGE, header_version, 0, b'', b'',
+                         sha.digest(), b'')
+    if header_version >= 1:
+        header += struct.pack('<IQI', 0, 0, len(header) + 16 + (12 if header_version >= 2 else 0))
+    if header_version >= 2:
+        header += struct.pack('<IQ', len(dtb), BASE + DTB_OFFSET)
+    return pad(header, PAGE) + pad(kernel, PAGE) + pad(RAMDISK, PAGE) + (pad(dtb, PAGE) if dtb else b'')
+
+
+def header_version(boot_partition_start: bytes) -> int | None:
+    """The header version of a boot partition's first bytes (an image of the phone's own boot), or None."""
+    if boot_partition_start[:8] != b'ANDROID!' or len(boot_partition_start) < 44:
+        return None
+    return struct.unpack_from('<I', boot_partition_start, 40)[0]
+
+
+# --- the phone's own device trees ------------------------------------------------------------------
+DTB_MAGIC = b'\xd0\x0d\xfe\xed'
+
+
+def _dtbs_at(blob: bytes, at: int) -> bytes:
+    """The device trees one after another from AT, each whole by its own totalsize."""
+    out = bytearray()
+    while at + 40 <= len(blob) and blob[at:at + 4] == DTB_MAGIC:
+        size = struct.unpack_from('>I', blob, at + 4)[0]
+        if size < 40 or at + size > len(blob):
+            break
+        out += blob[at:at + size]
+        at += size
+    return bytes(out)
+
+
+def stock_dtbs(boot: bytes, vendor_boot: bytes = b'') -> bytes:
+    """The device trees of a stock boot image: v2's dtb section; v0/v1's, appended to the kernel (gzip'd or raw); v3
+    and v4 keep them in vendor_boot. b'' when there are none."""
+    if boot[:8] != b'ANDROID!' or len(boot) < 1660:
+        return b''
+    kernel_size, _, ramdisk_size, _, second_size, _, _, page, version = struct.unpack_from('<9I', boot, 8)
+    if version >= 3:
+        if vendor_boot[:8] != b'VNDRBOOT' or len(vendor_boot) < 2112:
+            return b''
+        page = struct.unpack_from('<I', vendor_boot, 12)[0]
+        vendor_ramdisk = struct.unpack_from('<I', vendor_boot, 24)[0]
+        header_size, dtb_size = struct.unpack_from('<II', vendor_boot, 2096)
+        at = -(-header_size // page) * page + -(-vendor_ramdisk // page) * page
+        return _dtbs_at(vendor_boot[:at + dtb_size], at)
+    if page not in (2048, 4096, 16384):
+        return b''
+
+    def pages(n):
+        return -(-n // page) * page
+    kernel_at = page
+    if version == 2:
+        dtbo_size = struct.unpack_from('<I', boot, 1632)[0]
+        dtb_size = struct.unpack_from('<I', boot, 1648)[0]
+        at = kernel_at + pages(kernel_size) + pages(ramdisk_size) + pages(second_size) + pages(dtbo_size)
+        if dtb_size:
+            return _dtbs_at(boot[:at + dtb_size], at)
+    kernel = boot[kernel_at:kernel_at + kernel_size]
+    if kernel[:2] == b'\x1f\x8b':
+        inflate = zlib.decompressobj(31)
+        try:
+            inflate.decompress(kernel)
+        except zlib.error:
+            return b''
+        rest = inflate.unused_data
+        return _dtbs_at(rest, rest.find(DTB_MAGIC)) if DTB_MAGIC in rest else b''
+    if kernel[56:60] == b'ARMd':
+        image_size = struct.unpack_from('<Q', kernel, 16)[0]
+        at = kernel.find(DTB_MAGIC, min(image_size, len(kernel)) if image_size else 64)
+        return _dtbs_at(kernel, at) if at >= 0 else b''
+    return b''

@@ -1,0 +1,1440 @@
+/*
+ * OpenDuet: a UEFI of OpenCore's own for Snapdragon phones, in place of a per-phone Mu-Silicium.
+ *
+ * A phone's ABL starts it as it starts Linux (`fastboot boot`), with the device tree it gives every Linux kernel: the
+ * phone's memory and its reserved regions are in that tree, on every Snapdragon, so nothing here is per phone. What it
+ * does, in order:
+ *
+ *   1. reads the tree: the RAM, the reserved regions, the UART (QEMU), how PSCI is called;
+ *   2. maps the RAM that is free 1:1, cached, and nothing that is reserved (a cached mapping of a protected region
+ *      faults on a Qualcomm phone the moment the CPU reads ahead into it); the screen uncached; the turns the MMU on;
+ *   3. copies the payload OpenCore put behind it (the XNUP container: loader, kernel, RAM disk, boot arguments) to
+ *      where the loader looks for it;
+ *   4. builds the UEFI the loader needs -- the memory map, page and pool allocation, the screen (GOP, the framebuffer
+ *      the phone's own bootloader left lit), a timer, text out, reset through PSCI -- and nothing else;
+ *   5. loads the loader (a PE32+ program: HakiOS's loader.efi) and starts it, as any UEFI would.
+ *
+ * Where it stands is painted as stripes across the top of the screen (white, blue, green, yellow), and a fault as a
+ * red screen, so that a phone with no serial port shows how far it came.
+ */
+#include "Efi.h"
+
+/* --- what OpenCore writes into the image (OpenDuet.S, 0x40) --------------------------------------------------- */
+struct duet_config {
+	char magic[4];                  /* "ODCF" */
+	uint32_t version;
+	uint64_t payload_offset;        /* where the payload starts in the image as ABL put it; 0: none */
+	uint64_t payload_base;          /* where the loader looks for it (HakiOS: PAYLOAD_BASE) */
+	uint64_t payload_max;           /* the room kept for it there */
+	uint64_t fb_base;               /* the framebuffer the phone's bootloader left lit; 0: no screen */
+	uint32_t fb_width, fb_height, fb_stride, fb_bpp;        /* pixels, pixels, pixels a line, bits a pixel */
+	uint64_t uart_base;             /* a PL011's registers; 0: the tree's, if it has one */
+	uint32_t flags, pad;
+};
+extern struct duet_config duet_config;
+
+extern uint8_t _head[], _image_end[];
+void duet_mmu_on(uint64_t table, uint64_t tcr, uint64_t mair);
+uint64_t duet_smc(uint64_t fn, uint64_t a, uint64_t b, uint64_t c);
+uint64_t duet_hvc(uint64_t fn, uint64_t a, uint64_t b, uint64_t c);
+efi_status duet_call_image(efi_handle image, efi_system_table *st, uint64_t entry);
+void duet_main(const uint8_t *dtb, uint8_t *base);
+void duet_fault(uint64_t vector, uint64_t esr, uint64_t elr, uint64_t far);
+
+#define PAGE            4096ULL
+#define MiB             (1ULL << 20)
+#define GiB             (1ULL << 30)
+#define READ_SYSREG(r)  ({ uint64_t v; __asm__ volatile ("mrs %0, " #r : "=r"(v)); v; })
+
+/* --- memory, strings: no libc here, and until the MMU is on every access must be aligned --------------------- */
+void *
+memset(void *to, int value, size_t n)
+{
+	uint8_t *t = to;
+
+	if (((uintptr_t)t & 7) == 0 && value == 0) {
+		for (; n >= 8; n -= 8, t += 8) {
+			*(volatile uint64_t *)t = 0;
+		}
+	}
+	while (n--) {
+		*(volatile uint8_t *)t++ = (uint8_t)value;
+	}
+	return to;
+}
+
+void *
+memmove(void *to, const void *from, size_t n)
+{
+	uint8_t *t = to;
+	const uint8_t *f = from;
+
+	if (t == f || n == 0) {
+		return to;
+	}
+	if (t < f || t >= f + n) {
+		if ((((uintptr_t)t | (uintptr_t)f) & 7) == 0) {
+			for (; n >= 8; n -= 8, t += 8, f += 8) {
+				*(volatile uint64_t *)t = *(const volatile uint64_t *)f;
+			}
+		}
+		while (n--) {
+			*(volatile uint8_t *)t++ = *f++;
+		}
+	} else {
+		t += n;
+		f += n;
+		while (n--) {
+			*(volatile uint8_t *)--t = *--f;
+		}
+	}
+	return to;
+}
+
+void *
+memcpy(void *to, const void *from, size_t n)
+{
+	return memmove(to, from, n);
+}
+
+static int
+bytes_same(const void *a, const void *b, size_t n)
+{
+	const uint8_t *x = a, *y = b;
+
+	while (n--) {
+		if (*x++ != *y++) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static size_t
+cstrlen(const char *s)
+{
+	size_t n = 0;
+
+	while (s[n]) {
+		n++;
+	}
+	return n;
+}
+
+static int
+starts(const char *s, const char *prefix)
+{
+	return bytes_same(s, prefix, cstrlen(prefix));
+}
+
+/* --- the UART (QEMU's PL011; a phone has none OpenDuet can use) ------------------------------------------------ */
+static volatile uint32_t *uart;
+
+static void
+putc_(char c)
+{
+	if (uart == NULL) {
+		return;
+	}
+	if (c == '\n') {
+		putc_('\r');
+	}
+	while (uart[0x18 / 4] & (1 << 5)) {
+	}
+	uart[0] = (uint32_t)(uint8_t)c;
+}
+
+static void
+puts_(const char *s)
+{
+	while (*s) {
+		putc_(*s++);
+	}
+}
+
+static void
+puthex(uint64_t v)
+{
+	puts_("0x");
+	for (int i = 60; i >= 0; i -= 4) {
+		putc_("0123456789abcdef"[(v >> i) & 15]);
+	}
+}
+
+static void
+say(const char *what, uint64_t value)
+{
+	puts_("OpenDuet: ");
+	puts_(what);
+	puts_(" ");
+	puthex(value);
+	puts_("\n");
+}
+
+/* --- the screen: stripes for where it stands --------------------------------------------------------------- */
+static int screen_ready;
+
+static void
+stripe(unsigned n, uint32_t rgb)
+{
+	struct duet_config *c = &duet_config;
+
+	if (!screen_ready || c->fb_base == 0 || c->fb_bpp != 32) {
+		return;
+	}
+	for (uint32_t y = n * 12; y < n * 12 + 10 && y < c->fb_height; y++) {
+		volatile uint32_t *row = (volatile uint32_t *)(uintptr_t)(c->fb_base + (uint64_t)y * c->fb_stride * 4);
+		for (uint32_t x = 0; x < c->fb_width; x++) {
+			row[x] = rgb;
+		}
+	}
+}
+
+static void
+fail(const char *why, uint64_t value)
+{
+	say(why, value);
+	for (unsigned n = 0; n < 8; n++) {
+		stripe(n, 0xff0000);
+	}
+	for (;;) {
+		__asm__ volatile ("wfe");
+	}
+}
+
+void
+duet_fault(uint64_t vector, uint64_t esr, uint64_t elr, uint64_t far)
+{
+	say("fault, vector", vector);
+	say("  ESR", esr);
+	say("  ELR", elr);
+	fail("  FAR", far);
+}
+
+/* --- the device tree ------------------------------------------------------------------------------------------ */
+#define FDT_BEGIN_NODE  1
+#define FDT_END_NODE    2
+#define FDT_PROP        3
+#define FDT_NOP         4
+#define FDT_END         9
+
+static uint32_t
+be32(const uint8_t *p)
+{
+	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+static uint64_t
+cells(const uint8_t *p, uint32_t n)
+{
+	uint64_t v = 0;
+
+	for (uint32_t i = 0; i < n; i++) {
+		v = v << 32 | be32(p + 4 * i);
+	}
+	return v;
+}
+
+struct range {
+	uint64_t base, end;
+};
+
+#define MAX_RANGES      256     /* (a Snapdragon 8 Gen 2's tree has some 90 reserved regions) */
+static struct range ram[MAX_RANGES], reserved[MAX_RANGES];
+static unsigned ram_count, reserved_count;
+static int psci_hvc;
+
+static void
+add_range(struct range *list, unsigned *count, uint64_t base, uint64_t size)
+{
+	if (size == 0 || *count >= MAX_RANGES) {
+		return;
+	}
+	list[*count].base = base;
+	list[*count].end = base + size;
+	(*count)++;
+}
+
+static void
+read_tree(const uint8_t *dtb)
+{
+	uint32_t off_struct = be32(dtb + 8), off_strings = be32(dtb + 12), off_rsv = be32(dtb + 16);
+	const uint8_t *p = dtb + off_struct, *strings = dtb + off_strings;
+	const char *names[16];
+	uint32_t addr_cells[16], size_cells[16];
+	uint64_t node_reg[16];
+	uint8_t node_pl011[16];
+	int depth = -1;
+
+	/* the header's own reservations */
+	for (const uint8_t *r = dtb + off_rsv; ; r += 16) {
+		uint64_t base = cells(r, 2), size = cells(r + 8, 2);
+		if (base == 0 && size == 0) {
+			break;
+		}
+		add_range(reserved, &reserved_count, base, size);
+	}
+	addr_cells[0] = 2;
+	size_cells[0] = 1;
+	for (;;) {
+		uint32_t token = be32(p);
+		p += 4;
+		if (token == FDT_BEGIN_NODE) {
+			const char *name = (const char *)p;
+			p += (cstrlen(name) + 4) & ~3UL;
+			if (++depth >= 15) {
+				fail("the tree is too deep", (uint64_t)depth);
+			}
+			names[depth] = name;
+			node_reg[depth] = 0;
+			node_pl011[depth] = 0;
+			/* a node's children are read with its own #cells; until it says, the defaults */
+			addr_cells[depth + 1] = 2;
+			size_cells[depth + 1] = 1;
+		} else if (token == FDT_END_NODE) {
+			if (depth >= 0 && node_pl011[depth] && duet_config.uart_base == 0) {
+				duet_config.uart_base = node_reg[depth];
+			}
+			depth--;
+		} else if (token == FDT_PROP) {
+			uint32_t len = be32(p), nameoff = be32(p + 4);
+			const uint8_t *value = p + 8;
+			const char *prop = (const char *)strings + nameoff;
+			p += 8 + ((len + 3) & ~3U);
+			if (depth < 0) {
+				continue;
+			}
+			if (bytes_same(prop, "#address-cells", 15)) {
+				addr_cells[depth + 1] = be32(value);
+			} else if (bytes_same(prop, "#size-cells", 12)) {
+				size_cells[depth + 1] = be32(value);
+			} else if (bytes_same(prop, "reg", 4) && depth >= 1) {
+				uint32_t ac = addr_cells[depth], sc = size_cells[depth], step = 4 * (ac + sc);
+				if (len >= 4 * ac) {
+					node_reg[depth] = cells(value, ac);
+				}
+				int is_memory = depth == 1 && starts(names[1], "memory");
+				int is_reserved = depth == 2 && starts(names[1], "reserved-memory");
+				for (uint32_t at = 0; step && at + step <= len; at += step) {
+					uint64_t base = cells(value + at, ac), size = cells(value + at + 4 * ac, sc);
+					if (is_memory) {
+						add_range(ram, &ram_count, base, size);
+					} else if (is_reserved) {
+						add_range(reserved, &reserved_count, base, size);
+					}
+				}
+			} else if (bytes_same(prop, "compatible", 11) && depth >= 1) {
+				for (uint32_t at = 0; at < len; at += (uint32_t)cstrlen((const char *)value + at) + 1) {
+					if (bytes_same(value + at, "arm,pl011", 10)) {
+						node_pl011[depth] = 1;  /* (its reg is taken when the node ends) */
+					}
+				}
+			} else if (bytes_same(prop, "method", 7) && depth == 1 && starts(names[1], "psci")) {
+				psci_hvc = bytes_same(value, "hvc", 4);
+			}
+		} else if (token == FDT_NOP) {
+			continue;
+		} else {
+			break;                  /* FDT_END, or a tree that is not whole */
+		}
+	}
+}
+
+/* --- free memory: the RAM less every reserved region, by pages ------------------------------------------------- */
+static struct range usable[MAX_RANGES * 2];
+static unsigned usable_count;
+
+static void
+subtract(uint64_t base, uint64_t end)
+{
+	base &= ~(PAGE - 1);
+	end = (end + PAGE - 1) & ~(PAGE - 1);
+	for (unsigned i = 0; i < usable_count; i++) {
+		struct range *u = &usable[i];
+		if (end <= u->base || base >= u->end) {
+			continue;
+		}
+		if (base <= u->base && end >= u->end) {             /* all of it */
+			usable[i--] = usable[--usable_count];
+		} else if (base <= u->base) {
+			u->base = end;
+		} else if (end >= u->end) {
+			u->end = base;
+		} else if (usable_count < MAX_RANGES * 2) {         /* a hole in the middle */
+			usable[usable_count].base = end;
+			usable[usable_count++].end = u->end;
+			u->end = base;
+		}
+	}
+}
+
+static int
+is_usable(uint64_t base, uint64_t end)
+{
+	for (unsigned i = 0; i < usable_count; i++) {
+		if (base >= usable[i].base && end <= usable[i].end) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static int
+touches_ram(uint64_t base, uint64_t end)
+{
+	for (unsigned i = 0; i < ram_count; i++) {
+		if (base < ram[i].end && end > ram[i].base) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static int
+in_fb(uint64_t base, uint64_t end)
+{
+	struct duet_config *c = &duet_config;
+	uint64_t lo = c->fb_base & ~(PAGE - 1);
+	uint64_t hi = c->fb_base + (uint64_t)c->fb_stride * c->fb_height * (c->fb_bpp / 8);
+
+	return c->fb_base && base < hi && end > lo;
+}
+
+/* --- the page tables: 39 bits, 4K pages, 1:1 ----------------------------------------------------------------- */
+#define ATTR_DEVICE     (3ULL << 2)     /* MAIR index 3: Device-nGnRE */
+#define ATTR_WB         (1ULL << 2)     /* index 1: normal, write-back */
+#define ATTR_NC         (2ULL << 2)     /* index 2: normal, not cached */
+#define PTE_AF          (1ULL << 10)
+#define PTE_ISH         (3ULL << 8)
+#define PTE_XN          (3ULL << 53)
+#define MAX_TABLES      320
+
+static uint64_t tables[MAX_TABLES][512] __attribute__((aligned(4096)));
+static unsigned tables_used;
+
+static uint64_t *
+new_table(void)
+{
+	if (tables_used >= MAX_TABLES) {
+		fail("out of page tables", tables_used);
+	}
+	return tables[tables_used++];   /* (in the bss: zeros) */
+}
+
+static uint64_t
+page_attrs(uint64_t base, uint64_t end)
+{
+	if (is_usable(base, end)) {
+		return ATTR_WB | PTE_ISH | PTE_AF;
+	}
+	if (in_fb(base, end)) {
+		return ATTR_NC | PTE_ISH | PTE_AF | PTE_XN;
+	}
+	if (!touches_ram(base, end)) {
+		return ATTR_DEVICE | PTE_AF | PTE_XN;
+	}
+	return 0;                       /* reserved RAM: not mapped at all */
+}
+
+static void
+map_all(void)
+{
+	uint64_t *l1 = new_table();
+
+	for (uint64_t g = 0; g < 512; g++) {
+		uint64_t gb = g * GiB;
+		if (!touches_ram(gb, gb + GiB) && !in_fb(gb, gb + GiB)) {
+			if (gb < 4 * GiB) {     /* the peripherals' registers: below the RAM on every phone */
+				l1[g] = gb | ATTR_DEVICE | PTE_AF | PTE_XN | 1;
+			}
+			continue;
+		}
+		uint64_t *l2 = new_table();
+		l1[g] = (uint64_t)(uintptr_t)l2 | 3;
+		for (uint64_t b = 0; b < 512; b++) {
+			uint64_t block = gb + b * 2 * MiB, end = block + 2 * MiB;
+			if (is_usable(block, end)) {
+				l2[b] = block | ATTR_WB | PTE_ISH | PTE_AF | 1;
+			} else if (!touches_ram(block, end) && !in_fb(block, end)) {
+				l2[b] = block | ATTR_DEVICE | PTE_AF | PTE_XN | 1;
+			} else {
+				/* a block partly free, partly reserved, or the screen's: page by page */
+				uint64_t *l3 = new_table();
+				int any = 0;
+				for (uint64_t p = 0; p < 512; p++) {
+					uint64_t page = block + p * PAGE, a = page_attrs(page, page + PAGE);
+					if (a) {
+						l3[p] = page | a | 3;
+						any = 1;
+					}
+				}
+				if (any) {
+					l2[b] = (uint64_t)(uintptr_t)l3 | 3;
+				} else {
+					tables_used--;  /* (all reserved: nothing mapped, the table given back) */
+				}
+			}
+		}
+	}
+	uint64_t pa_range = READ_SYSREG(ID_AA64MMFR0_EL1) & 7;
+	if (pa_range > 5) {
+		pa_range = 5;
+	}
+	uint64_t tcr = 25 | (1ULL << 8) | (1ULL << 10) | (3ULL << 12) | (0ULL << 14) | (1ULL << 23) | (pa_range << 32);
+	uint64_t mair = 0x00ULL | 0xffULL << 8 | 0x44ULL << 16 | 0x04ULL << 24;
+	/* what was written with the cache off is in memory; lines left from before ABL handed over are not to be
+	 * read in its place once the cache is on */
+	for (uint8_t *p = _head; p < _image_end; p += 64) {
+		__asm__ volatile ("dc ivac, %0" : : "r"(p) : "memory");
+	}
+	__asm__ volatile ("dsb sy" : : : "memory");
+	duet_mmu_on((uint64_t)(uintptr_t)l1, tcr, mair);
+}
+
+/* --- the memory map the loader is given ---------------------------------------------------------------------- */
+#define MAX_DESCRIPTORS 256
+static efi_memory_descriptor map[MAX_DESCRIPTORS];
+static unsigned map_count;
+static uint64_t map_key = 1;
+
+static void
+map_insert(uint64_t base, uint64_t pages, uint32_t type)
+{
+	unsigned i = map_count;
+
+	if (pages == 0 || map_count >= MAX_DESCRIPTORS) {
+		return;
+	}
+	while (i > 0 && map[i - 1].physical_start > base) {
+		map[i] = map[i - 1];
+		i--;
+	}
+	memset(&map[i], 0, sizeof(map[i]));
+	map[i].type = type;
+	map[i].physical_start = base;
+	map[i].virtual_start = base;
+	map[i].pages = pages;
+	map[i].attribute = EFI_MEMORY_WB;
+	map_count++;
+	map_key++;
+}
+
+/* [base, base + pages) out of the free memory it lies in, given TYPE; 0 if it is not all free */
+static int
+map_take(uint64_t base, uint64_t pages, uint32_t type)
+{
+	uint64_t end = base + pages * PAGE;
+
+	for (unsigned i = 0; i < map_count; i++) {
+		efi_memory_descriptor *d = &map[i];
+		uint64_t d_end = d->physical_start + d->pages * PAGE;
+		if (d->type != EfiConventionalMemory || base < d->physical_start || end > d_end) {
+			continue;
+		}
+		uint64_t before = (base - d->physical_start) / PAGE, after = (d_end - end) / PAGE;
+		d->pages = before;
+		if (before == 0) {
+			d->type = type;
+			d->physical_start = base;
+			d->virtual_start = base;
+			d->pages = pages;
+		} else {
+			map_insert(base, pages, type);
+		}
+		map_insert(end, after, EfiConventionalMemory);
+		map_key++;
+		return 1;
+	}
+	return 0;
+}
+
+/* the free memory there is, as the map's conventional memory, and what is in use carved from it */
+static void
+map_build(const uint8_t *dtb, uint8_t *base, uint64_t image_bytes)
+{
+	for (unsigned i = 0; i < usable_count; i++) {
+		map_insert(usable[i].base, (usable[i].end - usable[i].base) / PAGE, EfiConventionalMemory);
+	}
+	uint64_t at = (uint64_t)(uintptr_t)base & ~(PAGE - 1);
+	map_take(at, ((uint64_t)(uintptr_t)base + image_bytes - at + PAGE - 1) / PAGE, EfiBootServicesCode);
+	at = (uint64_t)(uintptr_t)dtb & ~(PAGE - 1);
+	map_take(at, ((uint64_t)(uintptr_t)dtb + be32(dtb + 4) - at + PAGE - 1) / PAGE, EfiBootServicesData);
+}
+
+/* --- the boot services ---------------------------------------------------------------------------------------- */
+static efi_status
+bs_allocate_pages(int how, int type, uint64_t pages, uint64_t *memory)
+{
+	if (memory == NULL || pages == 0) {
+		return EFI_INVALID_PARAMETER;
+	}
+	if (how == AllocateAddress) {
+		return map_take(*memory, pages, (uint32_t)type) ? EFI_SUCCESS : EFI_NOT_FOUND;
+	}
+	uint64_t limit = how == AllocateMaxAddress ? *memory : ~0ULL;
+	/* from the top of the highest free range that has room, as EDK2 does */
+	for (int i = (int)map_count - 1; i >= 0; i--) {
+		efi_memory_descriptor *d = &map[i];
+		uint64_t top = d->physical_start + d->pages * PAGE;
+		if (d->type != EfiConventionalMemory) {
+			continue;
+		}
+		if (top - 1 > limit) {
+			top = (limit + 1) & ~(PAGE - 1);
+		}
+		if (top < d->physical_start + pages * PAGE) {
+			continue;
+		}
+		uint64_t at = (top - pages * PAGE) & ~(64 * 1024 - 1);  /* (64K: a PE image's sections line up) */
+		if (at < d->physical_start) {
+			at = top - pages * PAGE;
+		}
+		if (map_take(at, pages, (uint32_t)type)) {
+			*memory = at;
+			return EFI_SUCCESS;
+		}
+	}
+	return EFI_OUT_OF_RESOURCES;
+}
+
+static efi_status
+bs_free_pages(uint64_t memory, uint64_t pages)
+{
+	(void)memory;
+	(void)pages;
+	return EFI_SUCCESS;             /* (kept: the map stays as the loader last read it) */
+}
+
+static efi_status
+bs_get_memory_map(uint64_t *size, efi_memory_descriptor *out, uint64_t *key, uint64_t *desc_size, uint32_t *version)
+{
+	uint64_t need = map_count * sizeof(efi_memory_descriptor);
+
+	if (size == NULL) {
+		return EFI_INVALID_PARAMETER;
+	}
+	if (desc_size) {
+		*desc_size = sizeof(efi_memory_descriptor);
+	}
+	if (version) {
+		*version = 1;
+	}
+	if (*size < need || out == NULL) {
+		*size = need + 4 * sizeof(efi_memory_descriptor);
+		return EFI_BUFFER_TOO_SMALL;
+	}
+	memcpy(out, map, need);
+	*size = need;
+	if (key) {
+		*key = map_key;
+	}
+	return EFI_SUCCESS;
+}
+
+static efi_status
+bs_allocate_pool(int type, uint64_t size, void **buffer)
+{
+	uint64_t at;
+
+	if (buffer == NULL) {
+		return EFI_INVALID_PARAMETER;
+	}
+	if (bs_allocate_pages(AllocateAnyPages, type, (size + 16 + PAGE - 1) / PAGE, &at) != EFI_SUCCESS) {
+		return EFI_OUT_OF_RESOURCES;
+	}
+	*(uint64_t *)(uintptr_t)at = size;
+	*buffer = (void *)(uintptr_t)(at + 16);
+	return EFI_SUCCESS;
+}
+
+static efi_status
+bs_free_pool(void *buffer)
+{
+	(void)buffer;
+	return EFI_SUCCESS;
+}
+
+/* events: a flag each, which nothing but the program itself ever signals */
+static uint8_t events[64];
+static unsigned events_used;
+
+static efi_status
+bs_create_event_ex(uint32_t type, uint64_t tpl, void *fn, const void *ctx, const efi_guid *group, efi_event *event)
+{
+	(void)type;
+	(void)tpl;
+	(void)fn;
+	(void)ctx;
+	(void)group;
+	if (event == NULL || events_used >= sizeof(events)) {
+		return EFI_OUT_OF_RESOURCES;
+	}
+	events[events_used] = 0;
+	*event = &events[events_used++];
+	return EFI_SUCCESS;
+}
+
+static efi_status
+bs_create_event(uint32_t type, uint64_t tpl, void *fn, void *ctx, efi_event *event)
+{
+	return bs_create_event_ex(type, tpl, fn, ctx, NULL, event);
+}
+
+static efi_status
+bs_signal_event(efi_event event)
+{
+	if (event) {
+		*(uint8_t *)event = 1;
+	}
+	return EFI_SUCCESS;
+}
+
+static efi_status
+bs_check_event(efi_event event)
+{
+	if (event && *(uint8_t *)event) {
+		*(uint8_t *)event = 0;
+		return EFI_SUCCESS;
+	}
+	return EFI_NOT_READY;
+}
+
+static efi_status
+bs_close_event(efi_event event)
+{
+	(void)event;
+	return EFI_SUCCESS;
+}
+
+static efi_status
+bs_set_timer(efi_event event, int type, uint64_t time)
+{
+	(void)event;
+	(void)type;
+	(void)time;
+	return EFI_UNSUPPORTED;
+}
+
+static efi_status
+bs_wait_for_event(uint64_t n, efi_event *list, uint64_t *index)
+{
+	(void)n;
+	(void)list;
+	(void)index;
+	return EFI_UNSUPPORTED;
+}
+
+static efi_status
+bs_stall(uint64_t us)
+{
+	uint64_t freq = READ_SYSREG(CNTFRQ_EL0), start = READ_SYSREG(CNTVCT_EL0);
+	uint64_t ticks = freq / 1000000 * us + (freq % 1000000) * us / 1000000;
+
+	while (READ_SYSREG(CNTVCT_EL0) - start < ticks) {
+	}
+	return EFI_SUCCESS;
+}
+
+static efi_status
+bs_set_watchdog_timer(uint64_t timeout, uint64_t code, uint64_t size, char16 *data)
+{
+	(void)timeout;
+	(void)code;
+	(void)size;
+	(void)data;
+	return EFI_SUCCESS;             /* (there is no watchdog of UEFI's here to stop) */
+}
+
+static efi_status
+bs_get_next_monotonic_count(uint64_t *count)
+{
+	static uint64_t n;
+
+	if (count == NULL) {
+		return EFI_INVALID_PARAMETER;
+	}
+	*count = n++;
+	return EFI_SUCCESS;
+}
+
+static efi_status
+bs_calculate_crc32(const void *data, uint64_t size, uint32_t *crc)
+{
+	const uint8_t *p = data;
+	uint32_t c = 0xffffffffu;
+
+	if (data == NULL || crc == NULL) {
+		return EFI_INVALID_PARAMETER;
+	}
+	while (size--) {
+		c ^= *p++;
+		for (int k = 0; k < 8; k++) {
+			c = (c >> 1) ^ (0xedb88320u & -(c & 1));
+		}
+	}
+	*crc = ~c;
+	return EFI_SUCCESS;
+}
+
+static void
+bs_copy_mem(void *to, const void *from, uint64_t n)
+{
+	memmove(to, from, n);
+}
+
+static void
+bs_set_mem(void *to, uint64_t n, uint8_t value)
+{
+	memset(to, value, n);
+}
+
+static uint64_t
+bs_raise_tpl(uint64_t tpl)
+{
+	(void)tpl;
+	return 4;
+}
+
+static void
+bs_restore_tpl(uint64_t tpl)
+{
+	(void)tpl;
+}
+
+/* every service not given above answers that it is not there */
+#define NOT_HERE(name, ...) static efi_status name(__VA_ARGS__) { return EFI_UNSUPPORTED; }
+NOT_HERE(bs_install_protocol_interface, efi_handle *h, const efi_guid *g, int t, void *i)
+NOT_HERE(bs_reinstall_protocol_interface, efi_handle h, const efi_guid *g, void *o, void *n)
+NOT_HERE(bs_uninstall_protocol_interface, efi_handle h, const efi_guid *g, void *i)
+NOT_HERE(bs_register_protocol_notify, const efi_guid *g, efi_event e, void **r)
+NOT_HERE(bs_locate_device_path, const efi_guid *g, void **d, efi_handle *h)
+NOT_HERE(bs_load_image, int b, efi_handle p, void *d, void *s, uint64_t n, efi_handle *h)
+NOT_HERE(bs_start_image, efi_handle h, uint64_t *n, char16 **d)
+NOT_HERE(bs_exit, efi_handle h, efi_status s, uint64_t n, char16 *d)
+NOT_HERE(bs_unload_image, efi_handle h)
+NOT_HERE(bs_connect_controller, efi_handle c, efi_handle *d, void *r, int x)
+NOT_HERE(bs_disconnect_controller, efi_handle c, efi_handle d, efi_handle x)
+NOT_HERE(bs_close_protocol, efi_handle h, const efi_guid *g, efi_handle a, efi_handle c)
+NOT_HERE(bs_open_protocol_information, efi_handle h, const efi_guid *g, void **e, uint64_t *n)
+NOT_HERE(bs_protocols_per_handle, efi_handle h, efi_guid ***g, uint64_t *n)
+
+static efi_status
+bs_install_configuration_table(const efi_guid *guid, void *table)
+{
+	(void)guid;
+	(void)table;
+	return EFI_SUCCESS;
+}
+
+static efi_status
+bs_exit_boot_services(efi_handle image, uint64_t key)
+{
+	(void)image;
+	(void)key;
+	return EFI_SUCCESS;
+}
+
+static efi_status
+bs_locate_handle(int type, const efi_guid *guid, void *key, uint64_t *size, efi_handle *buffer)
+{
+	(void)type;
+	(void)guid;
+	(void)key;
+	(void)buffer;
+	if (size) {
+		*size = 0;
+	}
+	return EFI_NOT_FOUND;
+}
+
+static efi_status
+bs_locate_handle_buffer(int type, const efi_guid *guid, void *key, uint64_t *count, efi_handle **buffer)
+{
+	(void)type;
+	(void)guid;
+	(void)key;
+	if (count) {
+		*count = 0;
+	}
+	if (buffer) {
+		*buffer = NULL;
+	}
+	return EFI_NOT_FOUND;
+}
+
+/* the protocols there are: the screen, and the loaded program's own */
+static efi_gop gop;
+static efi_gop_mode gop_mode;
+static efi_gop_mode_info gop_info;
+static efi_loaded_image loaded_image;
+static uint8_t image_handle;            /* the loader's handle: its address */
+static const efi_guid gop_guid = EFI_GOP_GUID, loaded_image_guid = EFI_LOADED_IMAGE_GUID;
+
+static int
+guid_is(const efi_guid *a, const efi_guid *b)
+{
+	return a && bytes_same(a, b, sizeof(*a));
+}
+
+static efi_status
+bs_locate_protocol(const efi_guid *guid, void *registration, void **iface)
+{
+	(void)registration;
+	if (iface == NULL) {
+		return EFI_INVALID_PARAMETER;
+	}
+	if (guid_is(guid, &gop_guid) && gop.mode != NULL) {
+		*iface = &gop;
+		return EFI_SUCCESS;
+	}
+	*iface = NULL;
+	return EFI_NOT_FOUND;
+}
+
+static efi_status
+bs_handle_protocol(efi_handle handle, const efi_guid *guid, void **iface)
+{
+	if (iface == NULL) {
+		return EFI_INVALID_PARAMETER;
+	}
+	if (handle == &image_handle && guid_is(guid, &loaded_image_guid)) {
+		*iface = &loaded_image;
+		return EFI_SUCCESS;
+	}
+	*iface = NULL;
+	return EFI_UNSUPPORTED;
+}
+
+static efi_status
+bs_open_protocol(efi_handle handle, const efi_guid *guid, void **iface, efi_handle agent, efi_handle controller,
+    uint32_t attributes)
+{
+	(void)agent;
+	(void)controller;
+	(void)attributes;
+	return bs_handle_protocol(handle, guid, iface);
+}
+
+static efi_status
+bs_install_multiple(efi_handle *h, ...)
+{
+	(void)h;
+	return EFI_UNSUPPORTED;
+}
+
+static efi_status
+bs_uninstall_multiple(efi_handle h, ...)
+{
+	(void)h;
+	return EFI_UNSUPPORTED;
+}
+
+/* --- the screen as GOP ---------------------------------------------------------------------------------------- */
+static efi_status
+gop_query_mode(efi_gop *self, uint32_t mode, uint64_t *size, efi_gop_mode_info **info)
+{
+	(void)self;
+	if (mode != 0 || size == NULL || info == NULL) {
+		return EFI_INVALID_PARAMETER;
+	}
+	*size = sizeof(gop_info);
+	*info = &gop_info;
+	return EFI_SUCCESS;
+}
+
+static efi_status
+gop_set_mode(efi_gop *self, uint32_t mode)
+{
+	(void)self;
+	return mode == 0 ? EFI_SUCCESS : EFI_UNSUPPORTED;
+}
+
+static efi_status
+gop_blt(efi_gop *self, void *buffer, uint32_t op, uint64_t sx, uint64_t sy, uint64_t dx, uint64_t dy, uint64_t w,
+    uint64_t h, uint64_t delta)
+{
+	(void)self;
+	(void)buffer;
+	(void)op;
+	(void)sx;
+	(void)sy;
+	(void)dx;
+	(void)dy;
+	(void)w;
+	(void)h;
+	(void)delta;
+	return EFI_UNSUPPORTED;
+}
+
+/* --- text: out to the UART, in from nowhere ------------------------------------------------------------------ */
+static struct {
+	int32_t max_mode, mode, attribute, cursor_column, cursor_row;
+	uint8_t cursor_visible;
+} text_mode = { 1, 0, 7, 0, 0, 0 };
+
+static efi_status
+con_output_string(efi_simple_text_output *self, const char16 *s)
+{
+	(void)self;
+	while (s && *s) {
+		putc_(*s < 128 ? (char)*s : '?');
+		s++;
+	}
+	return EFI_SUCCESS;
+}
+
+static efi_status
+con_reset(efi_simple_text_output *self, int extended)
+{
+	(void)self;
+	(void)extended;
+	return EFI_SUCCESS;
+}
+
+static efi_status
+con_test_string(efi_simple_text_output *self, const char16 *s)
+{
+	(void)self;
+	(void)s;
+	return EFI_SUCCESS;
+}
+
+static efi_status
+con_query_mode(efi_simple_text_output *self, uint64_t mode, uint64_t *columns, uint64_t *rows)
+{
+	(void)self;
+	if (mode != 0) {
+		return EFI_UNSUPPORTED;
+	}
+	if (columns) {
+		*columns = 80;
+	}
+	if (rows) {
+		*rows = 25;
+	}
+	return EFI_SUCCESS;
+}
+
+static efi_status
+con_set_mode(efi_simple_text_output *self, uint64_t mode)
+{
+	(void)self;
+	return mode == 0 ? EFI_SUCCESS : EFI_UNSUPPORTED;
+}
+
+static efi_status
+con_set_attribute(efi_simple_text_output *self, uint64_t attribute)
+{
+	(void)self;
+	text_mode.attribute = (int32_t)attribute;
+	return EFI_SUCCESS;
+}
+
+static efi_status
+con_clear_screen(efi_simple_text_output *self)
+{
+	(void)self;
+	return EFI_SUCCESS;
+}
+
+static efi_status
+con_set_cursor_position(efi_simple_text_output *self, uint64_t column, uint64_t row)
+{
+	(void)self;
+	text_mode.cursor_column = (int32_t)column;
+	text_mode.cursor_row = (int32_t)row;
+	return EFI_SUCCESS;
+}
+
+static efi_status
+con_enable_cursor(efi_simple_text_output *self, int visible)
+{
+	(void)self;
+	text_mode.cursor_visible = (uint8_t)visible;
+	return EFI_SUCCESS;
+}
+
+static efi_status
+conin_reset(efi_simple_text_input *self, int extended)
+{
+	(void)self;
+	(void)extended;
+	return EFI_SUCCESS;
+}
+
+static efi_status
+conin_read_key_stroke(efi_simple_text_input *self, efi_input_key *key)
+{
+	(void)self;
+	(void)key;
+	return EFI_NOT_READY;
+}
+
+/* --- the runtime services: reset, through PSCI --------------------------------------------------------------- */
+static void
+rt_reset_system(int type, efi_status status, uint64_t size, const void *data)
+{
+	(void)status;
+	(void)size;
+	(void)data;
+	uint64_t fn = type == 2 ? 0x84000008 /* SYSTEM_OFF */ : 0x84000009 /* SYSTEM_RESET */;
+
+	puts_("OpenDuet: reset\n");
+	if (psci_hvc) {
+		duet_hvc(fn, 0, 0, 0);
+	} else {
+		duet_smc(fn, 0, 0, 0);
+	}
+	for (;;) {
+		__asm__ volatile ("wfe");
+	}
+}
+
+NOT_HERE(rt_get_time, void *t, void *c)
+NOT_HERE(rt_set_time, void *t)
+NOT_HERE(rt_get_wakeup_time, uint8_t *e, uint8_t *p, void *t)
+NOT_HERE(rt_set_wakeup_time, uint8_t e, void *t)
+NOT_HERE(rt_set_virtual_address_map, uint64_t s, uint64_t d, uint32_t v, efi_memory_descriptor *m)
+NOT_HERE(rt_convert_pointer, uint64_t d, void **a)
+NOT_HERE(rt_get_next_variable_name, uint64_t *s, char16 *n, efi_guid *g)
+NOT_HERE(rt_set_variable, const char16 *n, const efi_guid *g, uint32_t a, uint64_t s, const void *d)
+NOT_HERE(rt_get_next_high_monotonic_count, uint32_t *c)
+NOT_HERE(rt_update_capsule, void **c, uint64_t n, uint64_t s)
+NOT_HERE(rt_query_capsule_capabilities, void **c, uint64_t n, uint64_t *m, int *r)
+NOT_HERE(rt_query_variable_info, uint32_t a, uint64_t *m, uint64_t *r, uint64_t *s)
+
+static efi_status
+rt_get_variable(const char16 *name, const efi_guid *guid, uint32_t *attributes, uint64_t *size, void *data)
+{
+	(void)name;
+	(void)guid;
+	(void)attributes;
+	(void)size;
+	(void)data;
+	return EFI_NOT_FOUND;
+}
+
+/* --- the tables ----------------------------------------------------------------------------------------------- */
+static efi_boot_services bs;
+static efi_runtime_services rt;
+static efi_system_table st;
+static efi_simple_text_output con_out;
+static efi_simple_text_input con_in;
+static efi_configuration_table config_tables[1];
+static const char16 vendor[] = u"OpenDuet (HakiOS OpenCore)";
+
+static void
+tables_build(const uint8_t *dtb)
+{
+	static const efi_guid dtb_guid = EFI_DTB_TABLE_GUID;
+
+	bs.hdr.signature = 0x56524553544f4f42ULL;       /* "BOOTSERV" */
+	bs.hdr.revision = (2 << 16) | 70;
+	bs.hdr.header_size = sizeof(bs);
+	bs.raise_tpl = bs_raise_tpl;
+	bs.restore_tpl = bs_restore_tpl;
+	bs.allocate_pages = bs_allocate_pages;
+	bs.free_pages = bs_free_pages;
+	bs.get_memory_map = bs_get_memory_map;
+	bs.allocate_pool = bs_allocate_pool;
+	bs.free_pool = bs_free_pool;
+	bs.create_event = bs_create_event;
+	bs.set_timer = bs_set_timer;
+	bs.wait_for_event = bs_wait_for_event;
+	bs.signal_event = bs_signal_event;
+	bs.close_event = bs_close_event;
+	bs.check_event = bs_check_event;
+	bs.install_protocol_interface = bs_install_protocol_interface;
+	bs.reinstall_protocol_interface = bs_reinstall_protocol_interface;
+	bs.uninstall_protocol_interface = bs_uninstall_protocol_interface;
+	bs.handle_protocol = bs_handle_protocol;
+	bs.register_protocol_notify = bs_register_protocol_notify;
+	bs.locate_handle = bs_locate_handle;
+	bs.locate_device_path = bs_locate_device_path;
+	bs.install_configuration_table = bs_install_configuration_table;
+	bs.load_image = bs_load_image;
+	bs.start_image = bs_start_image;
+	bs.exit = bs_exit;
+	bs.unload_image = bs_unload_image;
+	bs.exit_boot_services = bs_exit_boot_services;
+	bs.get_next_monotonic_count = bs_get_next_monotonic_count;
+	bs.stall = bs_stall;
+	bs.set_watchdog_timer = bs_set_watchdog_timer;
+	bs.connect_controller = bs_connect_controller;
+	bs.disconnect_controller = bs_disconnect_controller;
+	bs.open_protocol = bs_open_protocol;
+	bs.close_protocol = bs_close_protocol;
+	bs.open_protocol_information = bs_open_protocol_information;
+	bs.protocols_per_handle = bs_protocols_per_handle;
+	bs.locate_handle_buffer = bs_locate_handle_buffer;
+	bs.locate_protocol = bs_locate_protocol;
+	bs.install_multiple_protocol_interfaces = bs_install_multiple;
+	bs.uninstall_multiple_protocol_interfaces = bs_uninstall_multiple;
+	bs.calculate_crc32 = bs_calculate_crc32;
+	bs.copy_mem = bs_copy_mem;
+	bs.set_mem = bs_set_mem;
+	bs.create_event_ex = bs_create_event_ex;
+	bs_calculate_crc32(&bs, sizeof(bs), &bs.hdr.crc32);
+
+	rt.hdr.signature = 0x56524553544e5552ULL;       /* "RUNTSERV" */
+	rt.hdr.revision = (2 << 16) | 70;
+	rt.hdr.header_size = sizeof(rt);
+	rt.get_time = rt_get_time;
+	rt.set_time = rt_set_time;
+	rt.get_wakeup_time = rt_get_wakeup_time;
+	rt.set_wakeup_time = rt_set_wakeup_time;
+	rt.set_virtual_address_map = rt_set_virtual_address_map;
+	rt.convert_pointer = rt_convert_pointer;
+	rt.get_variable = rt_get_variable;
+	rt.get_next_variable_name = rt_get_next_variable_name;
+	rt.set_variable = rt_set_variable;
+	rt.get_next_high_monotonic_count = rt_get_next_high_monotonic_count;
+	rt.reset_system = rt_reset_system;
+	rt.update_capsule = rt_update_capsule;
+	rt.query_capsule_capabilities = rt_query_capsule_capabilities;
+	rt.query_variable_info = rt_query_variable_info;
+	bs_calculate_crc32(&rt, sizeof(rt), &rt.hdr.crc32);
+
+	con_out.reset = con_reset;
+	con_out.output_string = con_output_string;
+	con_out.test_string = con_test_string;
+	con_out.query_mode = con_query_mode;
+	con_out.set_mode = con_set_mode;
+	con_out.set_attribute = con_set_attribute;
+	con_out.clear_screen = con_clear_screen;
+	con_out.set_cursor_position = con_set_cursor_position;
+	con_out.enable_cursor = con_enable_cursor;
+	con_out.mode = (void *)&text_mode;
+	con_in.reset = conin_reset;
+	con_in.read_key_stroke = conin_read_key_stroke;
+	bs_create_event(0, 0, NULL, NULL, &con_in.wait_for_key);
+
+	struct duet_config *c = &duet_config;
+	if (c->fb_base && c->fb_bpp == 32) {
+		gop_info.version = 0;
+		gop_info.width = c->fb_width;
+		gop_info.height = c->fb_height;
+		gop_info.pixel_format = PixelBlueGreenRedReserved8BitPerColor;
+		gop_info.pixels_per_scanline = c->fb_stride;
+		gop_mode.max_mode = 1;
+		gop_mode.mode = 0;
+		gop_mode.info = &gop_info;
+		gop_mode.size_of_info = sizeof(gop_info);
+		gop_mode.fb_base = c->fb_base;
+		gop_mode.fb_size = (uint64_t)c->fb_stride * c->fb_height * 4;
+		gop.query_mode = gop_query_mode;
+		gop.set_mode = gop_set_mode;
+		gop.blt = gop_blt;
+		gop.mode = &gop_mode;
+	}
+
+	config_tables[0].guid = dtb_guid;
+	config_tables[0].table = (void *)(uintptr_t)dtb;
+
+	st.hdr.signature = 0x5453595320494249ULL;       /* "IBI SYST" */
+	st.hdr.revision = (2 << 16) | 70;
+	st.hdr.header_size = sizeof(st);
+	st.firmware_vendor = vendor;
+	st.firmware_revision = 0x00010000;
+	st.console_in_handle = &con_in;
+	st.con_in = &con_in;
+	st.console_out_handle = &con_out;
+	st.con_out = &con_out;
+	st.standard_error_handle = &con_out;
+	st.std_err = &con_out;
+	st.rt = &rt;
+	st.bs = &bs;
+	st.nr_tables = 1;
+	st.tables = config_tables;
+	bs_calculate_crc32(&st, sizeof(st), &st.hdr.crc32);
+}
+
+/* --- the payload, and the program in it ------------------------------------------------------------------------ */
+#define PAYLOAD_MAGIC   0x50554e58u     /* "XNUP" */
+
+static const uint8_t *
+payload_entry(const uint8_t *payload, const char *name, uint32_t *size)
+{
+	uint32_t total = *(const uint32_t *)(payload + 4);
+	uint64_t at = 8, end = 8 + (uint64_t)total;
+
+	while (at + 24 <= end) {
+		const char *entry = (const char *)payload + at;
+		uint32_t length = *(const uint32_t *)(payload + at + 16);
+		if (entry[0] == '\0') {
+			break;
+		}
+		at += 24;
+		if (bytes_same(entry, name, cstrlen(name) + 1)) {
+			*size = length;
+			return payload + at;
+		}
+		at += (length + 15) & ~15U;
+	}
+	return NULL;
+}
+
+static uint16_t
+le16(const uint8_t *p)
+{
+	return (uint16_t)(p[0] | p[1] << 8);
+}
+
+static uint32_t
+le32(const uint8_t *p)
+{
+	return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static uint64_t
+le64(const uint8_t *p)
+{
+	return le32(p) | (uint64_t)le32(p + 4) << 32;
+}
+
+/* a PE32+ program for arm64 laid out in memory and relocated there; its entry, or 0 */
+static uint64_t
+load_pe(const uint8_t *file, uint32_t size)
+{
+	if (size < 0x40 || file[0] != 'M' || file[1] != 'Z') {
+		fail("loader.efi: not a PE file", size);
+	}
+	const uint8_t *pe = file + le32(file + 0x3c);
+	if (pe + 24 > file + size || !bytes_same(pe, "PE\0\0", 4) || le16(pe + 4) != 0xaa64) {
+		fail("loader.efi: not a PE32+ program for arm64", le16(pe + 4));
+	}
+	uint16_t sections = le16(pe + 6), opt_size = le16(pe + 20);
+	const uint8_t *opt = pe + 24;
+	if (le16(opt) != 0x20b) {
+		fail("loader.efi: not PE32+", le16(opt));
+	}
+	uint32_t entry = le32(opt + 16), image_size = le32(opt + 56), headers = le32(opt + 60);
+	uint64_t image_base = le64(opt + 24);
+	uint32_t reloc_rva = 0, reloc_size = 0;
+	if (le32(opt + 108) > 5) {
+		reloc_rva = le32(opt + 112 + 5 * 8);
+		reloc_size = le32(opt + 112 + 5 * 8 + 4);
+	}
+	uint64_t at;
+	if (bs_allocate_pages(AllocateAnyPages, EfiLoaderCode, (image_size + PAGE - 1) / PAGE, &at) != EFI_SUCCESS) {
+		fail("loader.efi: no room for it", image_size);
+	}
+	uint8_t *mem = (uint8_t *)(uintptr_t)at;
+	memset(mem, 0, image_size);
+	memcpy(mem, file, headers < size ? headers : size);
+	const uint8_t *sh = opt + opt_size;
+	for (uint16_t i = 0; i < sections; i++, sh += 40) {
+		uint32_t vsize = le32(sh + 8), rva = le32(sh + 12), raw = le32(sh + 16), raw_at = le32(sh + 20);
+		uint32_t n = raw < vsize || vsize == 0 ? raw : vsize;
+		if ((uint64_t)rva + n > image_size || (uint64_t)raw_at + n > size) {
+			fail("loader.efi: a section outside the image", i);
+		}
+		memcpy(mem + rva, file + raw_at, n);
+	}
+	uint64_t delta = at - image_base;
+	for (uint32_t off = 0; reloc_size && off + 8 <= reloc_size; ) {
+		const uint8_t *block = mem + reloc_rva + off;
+		uint32_t page = le32(block), length = le32(block + 4);
+		if (length < 8) {
+			break;
+		}
+		for (uint32_t k = 8; k + 2 <= length; k += 2) {
+			uint16_t e = le16(block + k);
+			if (e >> 12 == 10) {                            /* IMAGE_REL_BASED_DIR64 */
+				uint64_t *p = (uint64_t *)(mem + page + (e & 0xfff));
+				*p += delta;
+			}
+		}
+		off += length;
+	}
+	/* what was written as data is to be fetched as instructions */
+	for (uint64_t p = at; p < at + image_size; p += 64) {
+		__asm__ volatile ("dc cvau, %0" : : "r"(p) : "memory");
+	}
+	__asm__ volatile ("dsb ish\n ic iallu\n dsb ish\n isb" : : : "memory");
+	loaded_image.revision = 0x1000;
+	loaded_image.system_table = &st;
+	loaded_image.image_base = mem;
+	loaded_image.image_size = image_size;
+	loaded_image.image_code_type = EfiLoaderCode;
+	loaded_image.image_data_type = EfiLoaderData;
+	return at + entry;
+}
+
+/* --- the start ------------------------------------------------------------------------------------------------- */
+void
+duet_main(const uint8_t *dtb, uint8_t *base)
+{
+	struct duet_config *c = &duet_config;
+	uint64_t image_bytes = (uint64_t)(_image_end - _head);
+	const uint8_t *payload = NULL;
+	uint64_t payload_size = 0;
+
+	screen_ready = c->fb_base != 0;          /* (the MMU off: the framebuffer is plain memory to write) */
+	stripe(0, 0xffffff);
+	if (be32(dtb) != 0xd00dfeed) {
+		fail("no device tree in x0", (uint64_t)(uintptr_t)dtb);
+	}
+	read_tree(dtb);
+	uart = (volatile uint32_t *)(uintptr_t)c->uart_base;
+	say("started at", (uint64_t)(uintptr_t)base);
+	say("device tree at", (uint64_t)(uintptr_t)dtb);
+	say("EL", READ_SYSREG(CurrentEL) >> 2);
+	if (c->payload_offset) {
+		payload = base + c->payload_offset;
+		if (*(const uint32_t *)payload != PAYLOAD_MAGIC) {
+			fail("no payload behind the image, at", (uint64_t)(uintptr_t)payload);
+		}
+		payload_size = 8 + (uint64_t)*(const uint32_t *)(payload + 4);
+		image_bytes = c->payload_offset + payload_size;
+	}
+	if (ram_count == 0) {
+		fail("the tree has no memory node", 0);
+	}
+	for (unsigned i = 0; i < ram_count; i++) {
+		usable[usable_count].base = (ram[i].base + PAGE - 1) & ~(PAGE - 1);
+		usable[usable_count++].end = ram[i].end & ~(PAGE - 1);
+	}
+	for (unsigned i = 0; i < reserved_count; i++) {
+		subtract(reserved[i].base, reserved[i].end);
+	}
+	say("RAM ranges", ram_count);
+	say("reserved regions", reserved_count);
+	map_all();
+	stripe(1, 0x2060ff);
+	say("MMU on, page tables", tables_used);
+
+	map_build(dtb, base, image_bytes);
+	if (payload) {
+		uint64_t to = c->payload_base, to_end = c->payload_base + c->payload_max;
+		uint64_t me = (uint64_t)(uintptr_t)base, me_end = me + image_bytes;
+		uint64_t tree = (uint64_t)(uintptr_t)dtb, tree_end = tree + be32(dtb + 4);
+		if (to < me_end && to_end > me) {
+			fail("ABL put OpenDuet where the payload goes, at", me);
+		}
+		if (to < tree_end && to_end > tree) {
+			fail("ABL put the device tree where the payload goes, at", tree);
+		}
+		if (payload_size > c->payload_max ||
+		    !map_take(c->payload_base, c->payload_max / PAGE, EfiLoaderData)) {
+			fail("the payload's place is not free RAM on this phone", c->payload_base);
+		}
+		memmove((void *)(uintptr_t)c->payload_base, payload, payload_size);
+		payload = (const uint8_t *)(uintptr_t)c->payload_base;
+		say("payload at", c->payload_base);
+	}
+	stripe(2, 0x20c040);
+	tables_build(dtb);
+
+	uint32_t loader_size = 0;
+	const uint8_t *loader = payload ? payload_entry(payload, "loader.efi", &loader_size) : NULL;
+	if (loader == NULL) {
+		fail("no loader.efi in the payload", 0);
+	}
+	uint64_t entry = load_pe(loader, loader_size);
+	loaded_image.parent_handle = NULL;
+	say("loader.efi at", (uint64_t)(uintptr_t)loaded_image.image_base);
+	stripe(3, 0xf0d020);
+	efi_status status = duet_call_image(&image_handle, &st, entry);
+	fail("the loader returned", status);
+}

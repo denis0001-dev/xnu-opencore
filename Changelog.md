@@ -1,0 +1,72 @@
+# Changelog
+
+## 0.7.0
+
+- `--add-board` (and the question in `./opencore`): a phone HakiOS has never seen gets its package into the HakiOS
+  checkout (`tools/device.py add`) and the kernel and loader built again with it, so that they know it.
+- Pictures in the README: the boot menu on a phone's screen, and the boot chain.
+- Published as `oosexgang/xnu-opencore`.
+
+## 0.6.0
+
+- Boot images with header 0 to 4: v2's device trees in its dtb section, v3 and v4 with none (ABL takes them from
+  `vendor_boot`). The default stays the phone's own header up to 2, else 1, which ABLs of every generation take.
+- More Snapdragons named: 8+ Gen 1, 8s Gen 3, 7 Gen 1 and 3, 750G, 690, 695, 680, 670, 710, 636, 835, 820.
+- OpenDuet: room for 256 memory and reserved regions; a clear stop when ABL puts it or the device tree where the
+  payload goes.
+- README short, as OpenCorePkg's; the rest in `Docs/Differences.md`.
+
+## 0.5.0
+
+- **OpenDuet**: OpenCore's own UEFI, written from scratch (`Platform/OpenDuet`), in place of Mu-Silicium. ABL starts
+  it as Linux; it reads the memory and reserved regions from the device tree ABL gives every kernel, maps them,
+  puts the payload in place, gives the loader the UEFI it needs (memory map, pages, pool, GOP, timer, text, reset)
+  and starts HakiOS's loader.efi unchanged. Nothing per phone: one image for every Snapdragon.
+- Mu-Silicium is gone: `opencore uefi`, the stock UEFI's dump, `--uefi DIR`, BootShim and the FD's numbers.
+  `config.plist`'s `UEFI` is now `Driver`, `DeviceTree`, `DeviceTreeFrom`, `PayloadBase`, `Output`.
+- `opencore dump --root` reads the stock boot image's device trees (boot, or vendor_boot for v3 and v4), which ABL
+  picks the phone's from; the boot image carries them as they are.
+- `opencore qemu EFI --duet`: the phone's own boot in QEMU (`-kernel`, as ABL starts it), on the serial port.
+- `opencore doctor` checks LLVM.
+
+## 0.4.0
+
+- The boot menu is OpenCore's builtin text menu again, at twice the console font's size: `console_scale=2` in the
+  default `boot-args` has the HakiOS kernel draw its 8 x 16 font at 16 x 32 (the kernel's console-scale change), so
+  the menu, the `OC:` log and the shell are all larger. The block letters are gone.
+- `Misc > Boot > Screen` is reckoned at the font's scaled size (67 x 75 on a 1080 x 2400 screen).
+
+## 0.3.0
+
+- The phone's screen as OpenCore's builtin picker: the entries, "OpenCore" and the timeout in large letters (a 5 x 7
+  letter, each pixel two console cells: XNU's 8 x 16 font alone is small on a phone), the default in khaki, a
+  line under each entry saying what it does; OpenCore's plain text menu where the screen is too small. Then the log as
+  OpenCore's (`SS:mmm SS:mmm OC: ...`) and a thin white bar at the bottom, in place of the large banner and green bar.
+- `Misc > Boot`: `PickerMode`, `ShowPicker`, `Timeout`, `HideAuxiliary` in place of `Banner` and `BannerColors`.
+- Failsafes, as in OpenCore: a missing key takes its failsafe (a warning), a key of the wrong type is an error. A 0.2
+  config loads, with warnings.
+- `Docs/Configuration.md` as OpenCore's reference manual: numbered sections, each key with Type, Failsafe and
+  Description.
+- `opencore shell` batches skip the menu. `opencore qemu --until TEXT`, `--no-picker`.
+
+## 0.2.0
+
+- The repository laid out as OpenCorePkg: `Platform/OpenCore` (the commands), `Platform/OpenLaunchd` (the program the
+  phone runs), `Library/Oc*Lib`, `Include/Devices.json`, `Utilities/ocvalidate`, `Docs/`.
+- The EFI folder as OpenCore's: `EFI/BOOT/BOOTAA64.EFI` and `EFI/OC/` with `config.plist`, `DeviceTree/`, `Kernel/`,
+  `RamDisk/`, `Tools/`, `Firmware/`, `UEFI/`, `Darwin/`, `Logs/`. A 0.1 folder is made again by `opencore build`,
+  keeping its UEFI files and logs.
+- `config.plist` in OpenCore's sections: `Booter`, `DeviceTree`, `Kernel`, `Misc`, `NVRAM` (boot-args under Apple's
+  GUID), `PlatformInfo`, `UEFI`. Keys starting with `#` are comments.
+- `Misc > Tools`: startup scripts, each enabled or not. `Misc > Debug > ReturnAfter` is used for every boot.
+- Validation as ocvalidate: every key and its type, unknown keys warned of; `Utilities/ocvalidate` checks a lone
+  `config.plist` or a whole folder. `Docs/Sample.plist` is checked by CI.
+- `Docs/Configuration.md` and `Docs/Install.md` written again.
+- The test suite is gone from the repository; CI compiles everything, runs the commands that need no phone and
+  validates the sample.
+
+## 0.1.0
+
+- Dump over ADB (read only), the profile and checklist, the stock UEFI turned into a Mu-Silicium port's files, the EFI
+  folder, validation, `fastboot boot` from RAM, the resident loader and `logdump` logs, OpenCore's launchd with banner
+  and progress bar, the phone's shell from the computer, QEMU, MediaTek recognised and drafted.
