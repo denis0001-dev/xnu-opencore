@@ -109,19 +109,24 @@ class Device:
         return ''
 
     def state(self) -> str:
-        """android, recovery, unauthorized, fastboot, fastbootd, loader (HakiOS's own), noperm or absent."""
+        """android, recovery, unauthorized, fastboot, fastbootd, loader (HakiOS's own), noperm, many (more than one
+        phone and no serial given) or absent."""
         listed = self.run('adb', ['devices'])[1] if self.has('adb') else ''
         if 'no permissions' in listed:
             return 'noperm'
-        for line in listed.splitlines()[1:]:
-            parts = line.split('\t')
-            if len(parts) == 2:
-                return {'device': 'android', 'recovery': 'recovery', 'sideload': 'recovery',
-                        'unauthorized': 'unauthorized'}.get(parts[1].strip(), 'absent')
-        listed = self.run('fastboot', ['devices'])[1] if self.has('fastboot') else ''
-        if 'no permissions' in listed:
+        rows = [line.split('\t') for line in listed.splitlines()[1:]]
+        rows = [r for r in rows if len(r) == 2 and (not self.serial or r[0].strip() == self.serial)]
+        fastboot = self.run('fastboot', ['devices'])[1] if self.has('fastboot') else ''
+        if 'no permissions' in fastboot:
             return 'noperm'
-        if any(line.split()[1:2] == ['fastboot'] for line in listed.splitlines()):
+        in_fastboot = [line.split()[0] for line in fastboot.splitlines()
+                       if line.split()[1:2] == ['fastboot'] and (not self.serial or line.split()[0] == self.serial)]
+        if len(rows) + len(in_fastboot) > 1:
+            return 'many'
+        for parts in rows:
+            return {'device': 'android', 'recovery': 'recovery', 'sideload': 'recovery',
+                    'unauthorized': 'unauthorized'}.get(parts[1].strip(), 'absent')
+        if in_fastboot:
             if self.getvar('product') == 'xnuloader':
                 return 'loader'
             return 'fastbootd' if self.getvar('is-userspace') == 'yes' else 'fastboot'
@@ -137,4 +142,6 @@ HELP = {
     'fastbootd': 'The phone is in Android\'s fastbootd, which cannot boot an image: "fastboot reboot bootloader".',
     'recovery': 'The phone is in recovery: reboot it to Android.',
     'loader': 'The phone is in HakiOS\'s resident loader: "fastboot reboot" brings Android back.',
+    'many': 'More than one phone is plugged in: say which with -s SERIAL ("adb devices" and "fastboot devices" list '
+            'them).',
 }
