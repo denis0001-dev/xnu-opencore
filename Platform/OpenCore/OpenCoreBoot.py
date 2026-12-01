@@ -315,8 +315,12 @@ def fetch_logdump(device: Device) -> str:
 
 
 def keep_log(text: str, out: Path, stem: str = 'logdump') -> Path:
+    """TEXT kept in OUT as STEM-date-time.log; a second log in the same second gets -2, -3, ..."""
     out.mkdir(parents=True, exist_ok=True)
-    log = out / time.strftime(f'{stem}-%Y%m%d-%H%M%S.log')
+    base = time.strftime(f'{stem}-%Y%m%d-%H%M%S')
+    log, n = out / f'{base}.log', 2
+    while log.exists():
+        log, n = out / f'{base}-{n}.log', n + 1
     log.write_text(text)
     return log
 
