@@ -103,10 +103,25 @@ def reserved(root: fdt.Node, regs) -> list[tuple[str, int, int]]:
 
 
 # --- the profile -----------------------------------------------------------------------------
+class ProfileError(ValueError):
+    """The folder is not a dump OpenCore can read."""
+
+
 def profile(dump: Path) -> dict:
-    props = json.loads((dump / 'props.json').read_text())
-    manifest = json.loads((dump / 'manifest.json').read_text()) if (dump / 'manifest.json').is_file() else {}
-    root = fdt.parse_dtb((dump / 'dtb/android.dtb').read_bytes()) if (dump / 'dtb/android.dtb').is_file() else None
+    try:
+        props = json.loads((dump / 'props.json').read_text())
+    except FileNotFoundError:
+        raise ProfileError(f'{dump}: not a dump (no props.json); opencore dump makes one') from None
+    except ValueError as error:
+        raise ProfileError(f'{dump / "props.json"}: not readable JSON ({error})') from None
+    try:
+        manifest = json.loads((dump / 'manifest.json').read_text()) if (dump / 'manifest.json').is_file() else {}
+    except ValueError:
+        manifest = {}
+    try:
+        root = fdt.parse_dtb((dump / 'dtb/android.dtb').read_bytes()) if (dump / 'dtb/android.dtb').is_file() else None
+    except fdt.TreeError:
+        root = None                         # (a damaged tree: read as none, and the report asks for a dump again)
     regs = regs_by_path(root) if root else {}
     compatible = root.compatible() if root else []
     msm = root.cell('qcom,msm-id') if root else None

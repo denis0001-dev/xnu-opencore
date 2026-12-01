@@ -290,7 +290,8 @@ def main(argv=None, device: Device | None = None, ask=input) -> int:
         if a.command == 'qemu':
             return OpenCoreShell.qemu(need(a.path, 'EFI folder'), a.screenshot,
                                       a.typed.replace(';', '\n') if a.typed else None, a.until, not a.no_picker)
-    except (Stop, DeviceError, BuildError, C.ConfigError, OcDuetLib.DuetError, OcBootImageLib.ImageError) as why:
+    except (Stop, DeviceError, BuildError, C.ConfigError, OcDuetLib.DuetError, OcBootImageLib.ImageError,
+            OcProfileLib.ProfileError) as why:
         say(f'\n{why}')
         return 1
     except (KeyboardInterrupt, EOFError):
