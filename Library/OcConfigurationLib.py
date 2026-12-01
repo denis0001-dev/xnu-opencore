@@ -16,6 +16,7 @@ Paths are from the EFI folder.
 """
 from __future__ import annotations
 
+import difflib
 import hashlib
 import plistlib
 from pathlib import Path
@@ -223,7 +224,9 @@ def check_schema(value, schema, where: str, errors: list, warnings: list):
                 warnings.append(f'{inside}{key}: missing; its failsafe ({_shown(failsafe(sub))}) is taken')
         for key in value:
             if key not in wanted and not str(key).startswith('#'):
-                warnings.append(f'{inside}{key}: not a key OpenCore knows (left as it is)')
+                near = difflib.get_close_matches(str(key), list(wanted), 1, 0.7)
+                warnings.append(f'{inside}{key}: not a key OpenCore knows (left as it is)'
+                                + (f'; {near[0]}?' if near else ''))
     elif isinstance(schema, list):
         if not isinstance(value, list):
             errors.append(f'{where}: an array is needed')
