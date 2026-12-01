@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.4
+
+- OpenDuet: what stopped it written on the screen under the red stripes (a phone has no serial port); GetTime from
+  the time the image was packed (HakiOS starts with the date); UEFI variables in RAM, boot-args under Apple's GUID;
+  FreePages and FreePool give memory back; ExitBootServices checks the map key.
+- `Booter > Fastboot > PageSize`, the phone's own taken by `opencore build`.
+- `opencore build` again keeps `board.dts` and `soc.dtsi` changed by hand (the new ones go beside them as `.made`).
+- `opencore info EFI`, and `opencore info` on a stock boot image (its AVB properties); `opencore info DUMP` says what
+  the stock boot image carries; `opencore pack` says what it made.
+- `opencore validate --json`; the framebuffer, the screen's size and AVB's properties checked.
+- `./opencore` keeps the folder it is run from (paths given are taken from there, else from OpenCore's folder).
+- `./opencore` offers a dump of the phone already there again; in fastboot it finds an EFI by any name in `Product`.
+- The dump leaves out Wi-Fi, Bluetooth and Ethernet addresses and the phone's own name; it says which partition it
+  reads and when less came back.
+- launchd: the prompt shown at once (the console kept it back); startup scripts without a last newline.
+- `opencore shell`: exit sends what was typed, then leaves; images held to the download size.
+- `opencore qemu --duet --until`: `--secs`, and the log's end when the text is not seen.
+
 ## 0.7.3
 
 - `opencore build` again keeps what was changed by hand in config.plist, and says which keys.
