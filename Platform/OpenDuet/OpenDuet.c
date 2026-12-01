@@ -179,12 +179,160 @@ static void stripe(unsigned n, uint32_t rgb)
 	}
 }
 
+/* --- the screen: text, for what stopped OpenDuet on a phone with no serial port -------------------------------- */
+/* 5 x 7 capitals, figures and a few marks, ' ' to 'Z' (a row's bit 4 is its left pixel); small letters are drawn as
+ * capitals, and what has no glyph as ? */
+static const uint8_t font[59][7] = {
+	{ 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },   /*   */
+	{ 0 },                                         /* !: drawn as ? */
+	{ 0 },                                         /* ": drawn as ? */
+	{ 0 },                                         /* #: drawn as ? */
+	{ 0 },                                         /* $: drawn as ? */
+	{ 0 },                                         /* %: drawn as ? */
+	{ 0 },                                         /* &: drawn as ? */
+	{ 0x0c, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00 },   /* ' */
+	{ 0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02 },   /* ( */
+	{ 0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08 },   /* ) */
+	{ 0 },                                         /* star: drawn as ? */
+	{ 0x00, 0x04, 0x04, 0x1f, 0x04, 0x04, 0x00 },   /* + */
+	{ 0x00, 0x00, 0x00, 0x00, 0x0c, 0x04, 0x08 },   /* , */
+	{ 0x00, 0x00, 0x00, 0x1f, 0x00, 0x00, 0x00 },   /* - */
+	{ 0x00, 0x00, 0x00, 0x00, 0x00, 0x0c, 0x0c },   /* . */
+	{ 0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x00 },   /* slash */
+	{ 0x0e, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0e },   /* 0 */
+	{ 0x04, 0x0c, 0x04, 0x04, 0x04, 0x04, 0x0e },   /* 1 */
+	{ 0x0e, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1f },   /* 2 */
+	{ 0x1f, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0e },   /* 3 */
+	{ 0x02, 0x06, 0x0a, 0x12, 0x1f, 0x02, 0x02 },   /* 4 */
+	{ 0x1f, 0x10, 0x1e, 0x01, 0x01, 0x11, 0x0e },   /* 5 */
+	{ 0x06, 0x08, 0x10, 0x1e, 0x11, 0x11, 0x0e },   /* 6 */
+	{ 0x1f, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08 },   /* 7 */
+	{ 0x0e, 0x11, 0x11, 0x0e, 0x11, 0x11, 0x0e },   /* 8 */
+	{ 0x0e, 0x11, 0x11, 0x0f, 0x01, 0x02, 0x0c },   /* 9 */
+	{ 0x00, 0x0c, 0x0c, 0x00, 0x0c, 0x0c, 0x00 },   /* : */
+	{ 0 },                                         /* ;: drawn as ? */
+	{ 0 },                                         /* <: drawn as ? */
+	{ 0 },                                         /* =: drawn as ? */
+	{ 0 },                                         /* >: drawn as ? */
+	{ 0x0e, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04 },   /* ? */
+	{ 0 },                                         /* @: drawn as ? */
+	{ 0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11 },   /* A */
+	{ 0x1e, 0x11, 0x11, 0x1e, 0x11, 0x11, 0x1e },   /* B */
+	{ 0x0e, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0e },   /* C */
+	{ 0x1e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1e },   /* D */
+	{ 0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f },   /* E */
+	{ 0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x10 },   /* F */
+	{ 0x0e, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0f },   /* G */
+	{ 0x11, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11 },   /* H */
+	{ 0x0e, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0e },   /* I */
+	{ 0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0c },   /* J */
+	{ 0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11 },   /* K */
+	{ 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1f },   /* L */
+	{ 0x11, 0x1b, 0x15, 0x15, 0x11, 0x11, 0x11 },   /* M */
+	{ 0x11, 0x11, 0x19, 0x15, 0x13, 0x11, 0x11 },   /* N */
+	{ 0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e },   /* O */
+	{ 0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10 },   /* P */
+	{ 0x0e, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0d },   /* Q */
+	{ 0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11 },   /* R */
+	{ 0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e },   /* S */
+	{ 0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04 },   /* T */
+	{ 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e },   /* U */
+	{ 0x11, 0x11, 0x11, 0x11, 0x11, 0x0a, 0x04 },   /* V */
+	{ 0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0a },   /* W */
+	{ 0x11, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0x11 },   /* X */
+	{ 0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04 },   /* Y */
+	{ 0x1f, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1f },   /* Z */
+};
+static unsigned text_line;
+
+static void draw_char(uint64_t x0, uint64_t y0, unsigned scale, char ch, uint32_t rgb)
+{
+	struct duet_config *c = &duet_config;
+	unsigned code = (unsigned char)ch;
+
+	if (code >= 'a' && code <= 'z') {
+		code -= 'a' - 'A';
+	}
+	if (code < ' ' || code > 'Z') {
+		code = '?';
+	}
+	uint8_t lit = 0;
+	for (unsigned row = 0; row < 7; row++) {
+		lit |= font[code - ' '][row];
+	}
+	if (!lit && code != ' ') {
+		code = '?';                     /* (a mark with no glyph) */
+	}
+	for (unsigned row = 0; row < 7; row++) {
+		for (unsigned col = 0; col < 5; col++) {
+			if (!(font[code - ' '][row] & (0x10 >> col))) {
+				continue;
+			}
+			for (unsigned dy = 0; dy < scale; dy++) {
+				uint64_t y = y0 + row * scale + dy;
+				volatile uint32_t *line = (volatile uint32_t *)(uintptr_t)(c->fb_base + y * c->fb_stride * 4);
+				for (unsigned dx = 0; dx < scale && x0 + col * scale + dx < c->fb_width && y < c->fb_height; dx++) {
+					line[x0 + col * scale + dx] = rgb;
+				}
+			}
+		}
+	}
+}
+
+/* TEXT on the screen below the stripes, white, a line at a time, wrapped at the screen's edge */
+static void show_text(const char *text)
+{
+	struct duet_config *c = &duet_config;
+
+	if (!screen_ready || c->fb_base == 0 || c->fb_bpp != 32) {
+		return;
+	}
+	unsigned scale = c->fb_width / 240 > 2 ? c->fb_width / 240 : 2;
+	unsigned columns = c->fb_width / (6 * scale) - 2, column = 0;
+	for (; *text; text++) {
+		if (column == columns) {
+			column = 0;
+			text_line++;
+		}
+		uint64_t y = 8 * 12 + 4 * scale + text_line * 10 * scale;
+		if (y + 7 * scale >= c->fb_height) {
+			return;
+		}
+		draw_char((column + 1) * 6 * scale, y, scale, *text, 0xffffff);
+		column++;
+	}
+	text_line++;
+}
+
+static void show_value(const char *what, uint64_t value)
+{
+	char line[96];
+	size_t n = 0;
+
+	while (*what && n < sizeof(line) - 20) {
+		line[n++] = *what++;
+	}
+	line[n++] = ' ';
+	line[n++] = '0';
+	line[n++] = 'X';
+	for (int i = 60; i >= 0; i -= 4) {
+		line[n++] = "0123456789ABCDEF"[(value >> i) & 15];
+	}
+	line[n] = '\0';
+	show_text(line);
+}
+
 static void fail(const char *why, uint64_t value)
 {
 	say(why, value);
 	for (unsigned n = 0; n < 8; n++) {
 		stripe(n, 0xff0000);
 	}
+	if (text_line == 0) {
+		show_text("OPENDUET STOPPED:");
+	}
+	show_text(why);
+	show_value("  VALUE", value);
 	for (;;) {
 		__asm__ volatile ("wfe");
 	}
@@ -195,6 +343,10 @@ void duet_fault(uint64_t vector, uint64_t esr, uint64_t elr, uint64_t far)
 	say("fault, vector", vector);
 	say("  ESR", esr);
 	say("  ELR", elr);
+	show_text("OPENDUET STOPPED: A FAULT");
+	show_value("VECTOR", vector);
+	show_value("ESR", esr);
+	show_value("ELR", elr);
 	fail("  FAR", far);
 }
 
