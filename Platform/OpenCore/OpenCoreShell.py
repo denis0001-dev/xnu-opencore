@@ -117,13 +117,13 @@ def shell(device: Device, efi: Path, ask, via: str, secs: int, given: list[str] 
 
 
 def qemu(efi: Path, screenshot: Path | None = None, typed: str | None = None, until: str | None = None,
-         picker: bool = True) -> int:
+         picker: bool = True, hakios: Path | None = None) -> int:
     """The EFI's kernel and RAM disk in QEMU's virt machine with HakiOS's tools/qemu-kernel.sh: the shell on this
     terminal (or, with --type, the commands typed and the screen kept as a picture; with --until, the screen once
     that text is seen). PICKER false: straight past the picker."""
-    hakios = find(None)
-    if hakios is None:
-        raise Stop('No HakiOS checkout found (it has tools/qemu-kernel.sh)')
+    hakios = find(hakios)
+    if hakios is None or not (hakios / 'tools/qemu-kernel.sh').is_file():
+        raise Stop('No HakiOS checkout found with tools/qemu-kernel.sh (--hakios DIR)')
     config = C.load(efi)
     logs = logs_of(efi)
     logs.mkdir(parents=True, exist_ok=True)

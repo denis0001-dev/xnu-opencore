@@ -388,7 +388,8 @@ def main(argv=None, device: Device | None = None, ask=input) -> int:
             return OpenCoreShell.qemu_duet(need(a.path, 'EFI folder'), a.until, a.secs or 300)
         if a.command == 'qemu':
             return OpenCoreShell.qemu(need(a.path, 'EFI folder'), a.screenshot,
-                                      a.typed.replace(';', '\n') if a.typed else None, a.until, not a.no_picker)
+                                      a.typed.replace(';', '\n') if a.typed else None, a.until, not a.no_picker,
+                                      a.hakios)
     except (Stop, DeviceError, BuildError, C.ConfigError, OcDuetLib.DuetError, OcBootImageLib.ImageError,
             OcProfileLib.ProfileError) as why:
         say(f'\n{why}')
