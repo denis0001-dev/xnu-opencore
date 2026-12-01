@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.5
+
+- OpenDuet: timer events (SetTimer, WaitForEvent); the payload's command line as LoadOptions; a damaged loader.efi
+  or device tree stops it with the reason, never a write or read outside them; built with `-Wextra`, and CI with
+  `-Werror`.
+- launchd: `OC: Date` in the start's log.
+- `opencore dump`: the firmware streamed as a tar over adb, a hundred files at a time.
+- validate: the loader a PE, the kernel a Mach-O, the RAM disk APFS; the payload's parts within 64 MiB together.
+- `REPORT.md` lists the firmware put in no group, by folder.
+- `opencore qemu`, `shell` and `exec` take `--hakios`; `opencore qemu` and `doctor` check for bash 4 or newer.
+- `opencore shell`, `exec`: the kernel's memory, clock and network lines left out of the output.
+- Logs kept in the same second no longer overwrite each other; the HakiOS checkout found is the most recently built.
+
 ## 0.7.4
 
 - OpenDuet: what stopped it written on the screen under the red stripes (a phone has no serial port); GetTime from
