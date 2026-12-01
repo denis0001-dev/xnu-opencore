@@ -31,7 +31,8 @@ from . import OcAvbLib as avb, OcBootImageLib as bootimg, OcDeviceTreeLib as fdt
 from .OcAdbLib import Device, DeviceError
 
 PRIVATE_KEYS = re.compile(r'serial|imei|meid|iccid|imsi|wifimac|wifi\.mac|btmac|bt\.mac|macaddr|bdaddr|cpuid|uuid|'
-                          r'phone_number|msisdn|ro\.ril\.oem\.|persist\.radio\.device', re.I)
+                          r'phone_number|msisdn|ro\.ril\.oem\.|persist\.radio\.device|'
+                          r'device_name|devicename|hostname|bluetooth\.name|bt\.name|owner', re.I)
 PRIVATE_WORDS = ('androidboot.serialno=', 'androidboot.cpuid=', 'androidboot.ap_serial=', 'androidboot.wifimacaddr=',
                  'androidboot.btmacaddr=', 'androidboot.imei', 'androidboot.uid=')
 FIRMWARE_DIRS = ('/vendor/firmware', '/vendor/firmware_mnt/image', '/vendor/dsp', '/odm/firmware', '/odm/etc/firmware',
