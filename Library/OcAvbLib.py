@@ -120,6 +120,7 @@ def hash_footer(image: bytes, partition_size: int = 0, properties: dict[str, str
     body = image + _pad(meta, BLOCK)
     size = partition_size or len(body) + BLOCK
     if len(body) + FOOTER.size > size:
-        raise AvbError(f'the image and its AVB metadata are {len(body)} bytes; the partition is {size}')
+        raise AvbError(f'the image and its AVB metadata are {len(body)} bytes; the partition is {size}. '
+                       'Booter > Fastboot > Avb > PartitionSize 0 makes the footer follow the image, whatever its size')
     footer = FOOTER.pack(b'AVBf', 1, 0, len(image), len(image), len(meta))
     return body + b'\0' * (size - len(body) - FOOTER.size) + footer
