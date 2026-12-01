@@ -1299,22 +1299,158 @@ NOT_HERE(rt_get_wakeup_time, uint8_t *e, uint8_t *p, void *t)
 NOT_HERE(rt_set_wakeup_time, uint8_t e, void *t)
 NOT_HERE(rt_set_virtual_address_map, uint64_t s, uint64_t d, uint32_t v, efi_memory_descriptor *m)
 NOT_HERE(rt_convert_pointer, uint64_t d, void **a)
-NOT_HERE(rt_get_next_variable_name, uint64_t *s, char16 *n, efi_guid *g)
-NOT_HERE(rt_set_variable, const char16 *n, const efi_guid *g, uint32_t a, uint64_t s, const void *d)
 NOT_HERE(rt_get_next_high_monotonic_count, uint32_t *c)
 NOT_HERE(rt_update_capsule, void **c, uint64_t n, uint64_t s)
 NOT_HERE(rt_query_capsule_capabilities, void **c, uint64_t n, uint64_t *m, int *r)
 NOT_HERE(rt_query_variable_info, uint32_t a, uint64_t *m, uint64_t *r, uint64_t *s)
 
+/* --- the variables: kept in RAM for this boot, an NVRAM with no flash behind it ----------------------------------
+ * As OpenCore's NVRAM > Add: boot-args, under Apple's GUID, is there from the start (the payload's command line);
+ * a program may set its own. Nothing is written anywhere: a restart forgets them all. */
+#define VARIABLES 16
+#define VARIABLE_NAME 64
+#define VARIABLE_DATA 1024
+static struct {
+	efi_guid guid;
+	char16 name[VARIABLE_NAME];
+	uint32_t attributes, size;
+	uint8_t data[VARIABLE_DATA];
+	uint8_t used;
+} variables[VARIABLES];
+static const efi_guid apple_guid = { 0x7C436110, 0xAB2A, 0x4BBB, { 0xA8, 0x80, 0xFE, 0x41, 0x99, 0x5C, 0x9F, 0x82 } };
+
+static size_t name_length(const char16 *s)
+{
+	size_t n = 0;
+
+	while (s[n]) {
+		n++;
+	}
+	return n;
+}
+
+static int name_same(const char16 *a, const char16 *b)
+{
+	while (*a && *a == *b) {
+		a++;
+		b++;
+	}
+	return *a == *b;
+}
+
+static int variable_find(const char16 *name, const efi_guid *guid)
+{
+	for (int i = 0; i < VARIABLES; i++) {
+		if (variables[i].used && bytes_same(&variables[i].guid, guid, sizeof(*guid)) &&
+		    name_same(variables[i].name, name)) {
+			return i;
+		}
+	}
+	return -1;
+}
+
 static efi_status rt_get_variable(const char16 *name, const efi_guid *guid, uint32_t *attributes, uint64_t *size,
     void *data)
 {
-	(void)name;
-	(void)guid;
-	(void)attributes;
-	(void)size;
-	(void)data;
+	if (name == NULL || guid == NULL || size == NULL) {
+		return EFI_INVALID_PARAMETER;
+	}
+	int i = variable_find(name, guid);
+	if (i < 0) {
+		return EFI_NOT_FOUND;
+	}
+	if (*size < variables[i].size) {
+		*size = variables[i].size;
+		return EFI_BUFFER_TOO_SMALL;
+	}
+	if (data == NULL) {
+		return EFI_INVALID_PARAMETER;
+	}
+	memcpy(data, variables[i].data, variables[i].size);
+	*size = variables[i].size;
+	if (attributes) {
+		*attributes = variables[i].attributes;
+	}
+	return EFI_SUCCESS;
+}
+
+static efi_status rt_set_variable(const char16 *name, const efi_guid *guid, uint32_t attributes, uint64_t size,
+    const void *data)
+{
+	if (name == NULL || guid == NULL || name[0] == 0 || (size && data == NULL)) {
+		return EFI_INVALID_PARAMETER;
+	}
+	int i = variable_find(name, guid);
+	if (size == 0 || attributes == 0) {             /* (deleted) */
+		if (i < 0) {
+			return EFI_NOT_FOUND;
+		}
+		variables[i].used = 0;
+		return EFI_SUCCESS;
+	}
+	if (size > VARIABLE_DATA || name_length(name) >= VARIABLE_NAME) {
+		return EFI_OUT_OF_RESOURCES;
+	}
+	for (int j = 0; i < 0 && j < VARIABLES; j++) {
+		if (!variables[j].used) {
+			i = j;
+		}
+	}
+	if (i < 0) {
+		return EFI_OUT_OF_RESOURCES;
+	}
+	memcpy(&variables[i].guid, guid, sizeof(*guid));
+	memcpy(variables[i].name, name, (name_length(name) + 1) * sizeof(char16));
+	memcpy(variables[i].data, data, size);
+	variables[i].size = (uint32_t)size;
+	variables[i].attributes = attributes;
+	variables[i].used = 1;
+	return EFI_SUCCESS;
+}
+
+/* the variable after NAME and GUID (the first for an empty NAME), into them */
+static efi_status rt_get_next_variable_name(uint64_t *size, char16 *name, efi_guid *guid)
+{
+	int from = 0;
+
+	if (size == NULL || name == NULL || guid == NULL) {
+		return EFI_INVALID_PARAMETER;
+	}
+	if (name[0]) {
+		int at = variable_find(name, guid);
+		if (at < 0) {
+			return EFI_INVALID_PARAMETER;
+		}
+		from = at + 1;
+	}
+	for (int i = from; i < VARIABLES; i++) {
+		if (!variables[i].used) {
+			continue;
+		}
+		uint64_t need = (name_length(variables[i].name) + 1) * sizeof(char16);
+		if (*size < need) {
+			*size = need;
+			return EFI_BUFFER_TOO_SMALL;
+		}
+		memcpy(name, variables[i].name, need);
+		memcpy(guid, &variables[i].guid, sizeof(*guid));
+		*size = need;
+		return EFI_SUCCESS;
+	}
 	return EFI_NOT_FOUND;
+}
+
+/* boot-args from the payload's command line, as OpenCore puts NVRAM > Add's there */
+static void variables_from(const char *cmdline, uint32_t size)
+{
+	static const char16 boot_args[] = u"boot-args";
+
+	while (size && cmdline[size - 1] == '\0') {
+		size--;
+	}
+	if (size) {
+		rt_set_variable(boot_args, &apple_guid, 7 /* non-volatile, boot and runtime */, size, cmdline);
+	}
 }
 
 /* --- the tables ----------------------------------------------------------------------------------------------- */
@@ -1621,6 +1757,13 @@ void duet_main(const uint8_t *dtb, uint8_t *base)
 	}
 	stripe(2, 0x20c040);
 	tables_build(dtb);
+	if (payload) {
+		uint32_t cmdline_size = 0;
+		const uint8_t *cmdline = payload_entry(payload, "cmdline", &cmdline_size);
+		if (cmdline) {
+			variables_from((const char *)cmdline, cmdline_size);
+		}
+	}
 
 	uint32_t loader_size = 0;
 	const uint8_t *loader = payload ? payload_entry(payload, "loader.efi", &loader_size) : NULL;
