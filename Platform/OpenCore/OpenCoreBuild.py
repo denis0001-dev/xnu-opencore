@@ -54,10 +54,14 @@ def place(source: Path, target: Path):
     shutil.copy2(source, target)
 
 
+unsorted: list[str] = []          # the dump's firmware files the last group_firmware put in no group
+
+
 def group_firmware(dump: Path, target: Path) -> list[dict]:
     """The dump's firmware into TARGET/fw-*, and Kernel > Firmware's entries for it."""
     counts: dict[str, int] = {}
     source = dump / 'firmware'
+    unsorted.clear()
     for path in sorted(source.rglob('*')) if source.is_dir() else []:
         if not path.is_file():
             continue
@@ -65,6 +69,8 @@ def group_firmware(dump: Path, target: Path) -> list[dict]:
         if group is not None:
             place(path, target / group / path.name)
             counts[group] = counts.get(group, 0) + 1
+        else:
+            unsorted.append(path.relative_to(source).as_posix())
     return [{'Comment': comment, 'Path': f'{C.FIRMWARE}/{group}', 'Files': counts[group]}
             for group, comment, _ in FIRMWARE_GROUPS if group in counts]
 
@@ -209,6 +215,16 @@ def build(dump: Path, out: Path, hakios: Path | None = None, kernel: Path | None
               f'Chip: {p["soc"] or "unknown"} {p["soc_name"]} ({p["soc_from"]}). Android {p["android"]}.', '',
               '| State | What | How |', '| --- | --- | --- |']
     report += [f'| {s} | {w} | {h} |' for s, w, h in OcProfileLib.checklist(p, efi)]
+    if unsorted:
+        # (what HakiOS has no name for yet stays in the dump: a port that needs one of them adds a group)
+        folders: dict[str, int] = {}
+        for name in unsorted:
+            folder = name.rsplit('/', 1)[0] if '/' in name else '.'
+            folders[folder] = folders.get(folder, 0) + 1
+        report += ['', f'## Firmware not in OC/Firmware ({len(unsorted)} files)', '',
+                   'In no group HakiOS uses yet; they stay in the dump (`dump/firmware/`).', '',
+                   '| Folder | Files |', '| --- | --- |']
+        report += [f'| `{f}` | {n} |' for f, n in sorted(folders.items(), key=lambda kv: -kv[1])[:20]]
     (out / 'REPORT.md').write_text('\n'.join(report) + '\n')
     return efi
 
