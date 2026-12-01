@@ -168,6 +168,33 @@ static void oc_log(const char *text, const char *more)
 	syscall6(SYS_write, console, (long)line, (long)n, 0, 0, 0);
 }
 
+/* "OC: Date YYYY-MM-DD HH:MM:SS UTC", when the kernel was given the time (OpenDuet's clock, or epoch=) */
+static void oc_date(void)
+{
+	int64_t seconds = now_us() / 1000000, days = seconds / 86400, of_day = seconds % 86400;
+	int64_t z = days + 719468, era = z / 146097, doe = z - era * 146097;
+	int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+	int64_t mp = (5 * doy + 2) / 153, day = doy - (153 * mp + 2) / 5 + 1, month = mp < 10 ? mp + 3 : mp - 9;
+	int64_t year = yoe + era * 400 + (month <= 2);
+	const int64_t parts[] = { year, month, day, of_day / 3600, of_day / 60 % 60, of_day % 60 };
+	const char *const after[] = { "-", "-", " ", ":", ":", " UTC" };
+	char text[40];
+	size_t n = 0;
+
+	if (year < 2024) {                      /* (no time given: the kernel's count from its start) */
+		return;
+	}
+	for (int i = 0; i < 6; i++) {
+		if (i > 0 && parts[i] < 10) {
+			n = append(text, n, sizeof(text), "0");
+		}
+		n = append_number(text, n, sizeof(text), (uint64_t)parts[i]);
+		n = append(text, n, sizeof(text), after[i]);
+	}
+	text[n] = '\0';
+	oc_log("Date ", text);
+}
+
 /* --- the picker ------------------------------------------------------------------------ */
 enum { BOOT_HAKIOS, BOOT_SHELL, BOOT_RESTART, BOOT_SHUTDOWN };
 static const char *entry_names[] = {         /* (as the log says them) */
@@ -434,6 +461,7 @@ void start_with_stack(long *stack)
 	if (board_name[0]) {
 		oc_log("Board ", board_name);
 	}
+	oc_date();
 	about();
 	advance();
 	if (scripted >= (long)sizeof(script) - 1) {
