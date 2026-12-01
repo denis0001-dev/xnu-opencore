@@ -34,6 +34,9 @@ class DuetError(RuntimeError):
     pass
 
 
+warnings: list[str] = []         # what the compiler warned of in the last build (shown by opencore build)
+
+
 def tools() -> tuple[str, str, str]:
     clang = first('/opt/homebrew/opt/llvm/bin/clang', '/usr/local/opt/llvm/bin/clang', 'clang')
     lld = first('ld.lld', '/opt/homebrew/opt/lld/bin/ld.lld', '/opt/homebrew/bin/ld.lld')
@@ -51,6 +54,7 @@ def newest_source() -> float:
 def build(out: Path) -> Path:
     """Platform/OpenDuet into OUT: a flat arm64 image, its size a multiple of 4K (the payload goes right behind)."""
     clang, lld, objcopy = tools()
+    warnings.clear()
     with tempfile.TemporaryDirectory() as work:
         work = Path(work)
         objects = []
@@ -60,6 +64,7 @@ def build(out: Path) -> Path:
                                   text=True)
             if done.returncode:
                 raise DuetError(f'{source} did not compile:\n{done.stderr[-1500:]}')
+            warnings.extend(line for line in done.stderr.splitlines() if 'warning:' in line)
             objects.append(str(obj))
         elf = work / 'OpenDuet.elf'
         done = subprocess.run([lld, '-pie', '--no-dynamic-linker', '-z', 'norelro', '-T', str(SOURCE / 'OpenDuet.ld'),

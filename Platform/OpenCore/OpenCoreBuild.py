@@ -171,6 +171,8 @@ def build(dump: Path, out: Path, hakios: Path | None = None, kernel: Path | None
         try:
             OcDuetLib.build(duet)
             say(f'  OpenDuet built: {duet}')
+            for line in OcDuetLib.warnings[:10]:
+                say(f'  note: {line.split("Platform/", 1)[-1]}')
         except OcDuetLib.DuetError as error:
             say(f'  note: OpenDuet was not built: {error}')
     if root_image:
