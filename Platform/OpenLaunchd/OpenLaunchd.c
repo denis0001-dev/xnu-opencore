@@ -84,6 +84,15 @@ static void color(unsigned code)
 	say(line);
 }
 
+/* the shell's prompt: the console keeps the last bytes of a write until the next one, so a write that shows nothing
+ * (the cursor saved and put back) follows it, and the prompt is seen at once */
+static void prompt(void)
+{
+	say("# ");
+	sleep_us(50000);
+	say("\0337\0338");
+}
+
 static void spaces(unsigned n)
 {
 	while (n--) {
@@ -438,7 +447,7 @@ void start_with_stack(long *stack)
 	advance();
 	oc_log("Handing over to the shell", 0);
 	say("a shell on the console: help lists what it can do\n");
-	say("# ");
+	prompt();
 	for (;;) {
 		long got = syscall6(SYS_read, console, (long)text, sizeof(text) - 1, 0, 0, 0);
 		if (got <= 0) {
@@ -452,6 +461,6 @@ void start_with_stack(long *stack)
 			}
 		}
 		run(text);
-		say("# ");
+		prompt();
 	}
 }
