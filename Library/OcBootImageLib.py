@@ -192,3 +192,30 @@ def stock_dtbs(boot: bytes, vendor_boot: bytes = b'') -> bytes:
         at = kernel.find(DTB_MAGIC, min(image_size, len(kernel)) if image_size else 64)
         return _dtbs_at(kernel, at) if at >= 0 else b''
     return b''
+
+
+# --- reading an image back -------------------------------------------------------------------------
+def header_of(image: bytes) -> dict:
+    """An Android boot image's header: version, page, sizes, os_version and command line."""
+    if image[:8] != b'ANDROID!' or len(image) < 1660:
+        raise ImageError('not an Android boot image')
+    version = struct.unpack_from('<I', image, 40)[0]
+    if version >= 3:
+        kernel, ramdisk, os_version, header_size = struct.unpack_from('<4I', image, 8)
+        cmdline = image[44:44 + 1536]
+        page = 4096
+    else:
+        kernel, _, ramdisk, _, _, _, _, page = struct.unpack_from('<8I', image, 8)
+        os_version = struct.unpack_from('<I', image, 44)[0]
+        cmdline = image[64:64 + 512]
+    return {'version': version, 'page': page, 'kernel_size': kernel, 'ramdisk_size': ramdisk,
+            'os_version': os_version, 'cmdline': cmdline.split(b'\0', 1)[0].decode(errors='replace')}
+
+
+def os_version_text(os_version: int) -> str:
+    """os_version as Android A.B.C and its patch level YYYY-MM; '' for 0."""
+    if not os_version:
+        return ''
+    version, level = os_version >> 11, os_version & 0x7ff
+    return f'{version >> 14}.{version >> 7 & 0x7f}.{version & 0x7f}, patch {2000 + (level >> 4)}-{level & 0xf:02}'
+
