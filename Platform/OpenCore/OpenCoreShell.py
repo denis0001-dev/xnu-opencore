@@ -17,7 +17,8 @@ from Library import OcConfigurationLib as C, OcDuetLib, OcRamDiskLib
 from Library.OcAdbLib import Device
 from Library.OcHakiosLib import find
 
-from .OpenCoreBoot import fastboot, fetch_logdump, keep_log, logs_of, pack, payload_of, run_resident, to_bootloader
+from .OpenCoreBoot import (fastboot, fetch_logdump, fits, keep_log, logs_of, pack, payload_of, run_resident,
+                           to_bootloader)
 from .OpenCoreUi import Stop, say, yes
 
 ESCAPES = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]|\x1b[78]|\r')
@@ -61,6 +62,7 @@ def remote(device: Device, efi: Path, commands: list[str], via: str, secs: int) 
             return log.read_text(errors='replace') if log.is_file() else ''
         image = pack(efi, logs / 'shell.img', [f'loader_return_after={secs}', f'epoch={int(time.time())}'])
         to_bootloader(device, config['Booter']['Fastboot']['Product'])
+        fits(device, image)
         fastboot(device, ['boot', str(image)], 120, 'fastboot boot')
         say(f'  the phone runs them on its screen; it comes back to Android in about {secs + 60} s')
         time.sleep(secs)
