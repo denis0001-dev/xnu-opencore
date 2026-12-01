@@ -178,6 +178,20 @@ def show_validation(efi: Path) -> bool:
     return not errors
 
 
+def reuse_dump(dump: Path, ask) -> bool:
+    """A dump of this phone already there: used again when asked (reading the phone again takes minutes)."""
+    try:
+        manifest = json.loads((dump / 'manifest.json').read_text())
+    except (OSError, ValueError):
+        return False
+    made = manifest.get('date', '?').replace('T', ' ')
+    how = 'with root' if manifest.get('root') else 'without root'
+    if yes(ask, f'A dump of this phone from {made} ({how}) is here. Use it, rather than read the phone again?'):
+        say(f'  using {dump}')
+        return True
+    return False
+
+
 def wizard(a, device: Device, ask) -> int:
     out_root = (a.out or HERE / 'out').resolve()
     step('Phone')
@@ -196,11 +210,12 @@ def wizard(a, device: Device, ask) -> int:
     say(f'  {props.get("ro.product.manufacturer", "")} {props.get("ro.product.model", "")} ({name}), '
         f'Android {props.get("ro.build.version.release", "?")}')
     out = out_root / name
-    # (asked before su is tried: trying it is what makes Magisk ask on the phone)
-    root = a.root or yes(ask, 'Use root, if the phone has it, to read the live device tree, the partitions and the '
-                              'stock UEFI (read only)?')
-    step(f'Dump into {out / "dump"}')
-    Dump(device, out / 'dump', say).run(root=root, firmware=not a.no_firmware)
+    if not reuse_dump(out / 'dump', ask):
+        # (asked before su is tried: trying it is what makes Magisk ask on the phone)
+        root = a.root or yes(ask, 'Use root, if the phone has it, to read the live device tree, the partitions and the '
+                                  'stock UEFI (read only)?')
+        step(f'Dump into {out / "dump"}')
+        Dump(device, out / 'dump', say).run(root=root, firmware=not a.no_firmware)
     p = OcProfileLib.profile(out / 'dump')
     if p.get('vendor') not in OcProfileLib.socs.RECOGNISED:
         show(p)
