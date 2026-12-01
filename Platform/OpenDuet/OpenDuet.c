@@ -1817,6 +1817,22 @@ void duet_main(const uint8_t *dtb, uint8_t *base)
 	}
 	uint64_t entry = load_pe(loader, loader_size);
 	loaded_image.parent_handle = NULL;
+	/* the payload's command line as the program's LoadOptions, UTF-16, as a UEFI shell gives a program its
+	 * arguments (Linux's stub reads them; HakiOS's loader reads the payload's own) */
+	if (payload) {
+		static char16 options[1024];
+		uint32_t size = 0, n = 0;
+		const uint8_t *cmdline = payload_entry(payload, "cmdline", &size);
+		while (cmdline && n < size && n < 1023 && cmdline[n]) {
+			options[n] = cmdline[n];
+			n++;
+		}
+		if (n) {
+			options[n] = 0;
+			loaded_image.load_options = options;
+			loaded_image.load_options_size = (n + 1) * sizeof(char16);
+		}
+	}
 	say("loader.efi at", (uint64_t)(uintptr_t)loaded_image.image_base);
 	stripe(3, 0xf0d020);
 	efi_status status = duet_call_image(&image_handle, &st, entry);
