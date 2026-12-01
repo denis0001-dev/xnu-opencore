@@ -402,7 +402,7 @@ def payload_clash(dtb: bytes, base: int, size: int = 0x04000000) -> str:
             for name, b, s in OcProfileLib.reserved(root, OcProfileLib.regs_by_path(root)):
                 if b < base + size and b + s > base:
                     return f'{name} ({b:#x}, {s:#x} bytes)'
-        except Exception:
-            pass
+        except fdt.TreeError:
+            pass                                    # (a damaged tree: nothing said of its regions)
         at += max(total, 40)
     return ''
