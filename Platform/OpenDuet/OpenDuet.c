@@ -845,9 +845,17 @@ static efi_status bs_allocate_pool(int type, uint64_t size, void **buffer)
 	return EFI_SUCCESS;
 }
 
+/* a large allocation (its own pages) is given back; a small one stays in its chunk, which is reused only whole */
 static efi_status bs_free_pool(void *buffer)
 {
-	(void)buffer;
+	if (buffer == NULL) {
+		return EFI_INVALID_PARAMETER;
+	}
+	uint64_t at = (uint64_t)(uintptr_t)buffer - 16;
+	uint64_t need = (*(uint64_t *)(uintptr_t)at + 16 + 15) & ~15ULL;
+	if (need > POOL_SMALL && !(at & (PAGE - 1))) {
+		bs_free_pages(at, (need + PAGE - 1) / PAGE);
+	}
 	return EFI_SUCCESS;
 }
 
