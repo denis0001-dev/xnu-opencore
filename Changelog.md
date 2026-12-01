@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.3
+
+- `opencore build` again keeps what was changed by hand in config.plist, and says which keys.
+- `opencore info boot.img`: an image's header, OpenDuet's config, payload, device trees and AVB footer.
+- `opencore boot`: other names for the phone in `Product` (`redwood,taro`); a bootloader that does not say whether
+  it is unlocked is tried; an image larger than the bootloader's download size is stopped before it is sent.
+- More than one phone plugged in is said, with `-s SERIAL` to choose.
+- `opencore dump` takes out what an earlier dump made and this one did not.
+- validate: a near key name for a misspelt one; paths outside the EFI folder; `PayloadBase` alignment; startup
+  commands longer than launchd reads.
+- A config.plist, props.json or device tree that cannot be read is said in one line, never a traceback.
+- `opencore doctor`: Python 3.12, QEMU, and whether HakiOS's loader and kernel are built.
+- OpenDuet: a pool allocator (small allocations no longer take a page and a map entry each), merged map entries,
+  GOP Blt, GetMemoryMap's statuses as the spec has them, map_take guarded.
+- launchd: the prompt said once per command (no keyboard flooded the screen with it); 16 KiB of startup commands;
+  the picker ignores a line that is not a number.
+
 ## 0.7.2
 
 - An AVB footer on the boot image (`Booter > Fastboot > Avb`), with the phone's own boot image's properties: a Pixel's
