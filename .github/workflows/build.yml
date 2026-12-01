@@ -47,6 +47,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y clang lld llvm qemu-system-arm
       - name: Build OpenDuet
         run: python -c "from pathlib import Path; from Library import OcDuetLib; print(OcDuetLib.build(Path('OpenDuet.bin')).stat().st_size)"
+      - name: OpenDuet has no warnings
+        run: python -c "import subprocess, sys; from Library import OcDuetLib; clang = OcDuetLib.tools()[0]; sys.exit(subprocess.run([clang, *OcDuetLib.FLAGS, '-Werror', '-fsyntax-only', 'Platform/OpenDuet/OpenDuet.c']).returncode)"
       - name: Pack an image with OpenDuet, a stand-in payload and an AVB footer, and read it back
         run: |
           python - <<'PY'
