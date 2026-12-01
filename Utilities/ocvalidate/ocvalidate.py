@@ -8,7 +8,6 @@ Errors stop a boot; warnings do not. The exit code is the number of errors (0: r
 """
 from __future__ import annotations
 
-import plistlib
 import sys
 from pathlib import Path
 
@@ -29,8 +28,9 @@ def main(argv: list[str]) -> int:
     else:
         try:
             config = C.read(target)
-        except (OSError, plistlib.InvalidFileException, ValueError) as error:
-            print(f'{target}: not a property list ({error})')
+        except C.ConfigError as error:
+            print(f'ERROR   {error}')
+            print(f'Completed validating {target}. Found 1 error(s) and 0 warning(s).')
             return 1
         errors, warnings = C.check_config(config)
         efi = target.resolve().parents[1]             # (EFI/OC/config.plist: its files, when it is in a folder)

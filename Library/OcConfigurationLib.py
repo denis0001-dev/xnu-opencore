@@ -126,8 +126,18 @@ def sha256(path: Path) -> str:
 
 # --- read and write --------------------------------------------------------------------------
 def read(path: Path) -> dict:
-    with open(path, 'rb') as f:
-        return plistlib.load(f)
+    """config.plist as a dictionary. ConfigError when it is not a plist, or its top is not a dictionary."""
+    try:
+        with open(path, 'rb') as f:
+            config = plistlib.load(f)
+    except OSError as error:
+        raise ConfigError(f'{path}: {error.strerror or error}') from None
+    except Exception as error:                   # (plistlib raises expat's, ValueError, InvalidFileException...)
+        raise ConfigError(f'{path}: not a plist OpenCore can read ({type(error).__name__}: {error}); '
+                          'Docs/Sample.plist shows one') from None
+    if not isinstance(config, dict):
+        raise ConfigError(f'{path}: its top is not a dictionary')
+    return config
 
 
 def load(efi: Path) -> dict:
