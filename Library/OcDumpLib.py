@@ -147,10 +147,20 @@ class Dump:
     def device_tree(self, root: bool) -> fdt.Node | None:
         tree = None
         if root:
-            blob = self.device.su_bytes('cat /sys/firmware/fdt', 120)
+            remote = '/data/local/tmp/.oc_fdt'
+            local = self.out / 'fdt.tmp'
+            blob = b''
+            if self.device.su(f'cat /sys/firmware/fdt > {remote}', 120) is not None:
+                if self.device.pull(remote, local, 120):
+                    blob = local.read_bytes()
+                    local.unlink()
+                self.device.su(f'rm -f {remote}')
             if blob[:4] == b'\xd0\x0d\xfe\xed':
-                tree = fdt.parse_dtb(blob)
-                source = '/sys/firmware/fdt'
+                try:
+                    tree = fdt.parse_dtb(blob)
+                    source = '/sys/firmware/fdt'
+                except fdt.TreeError:
+                    tree = None
         if tree is None:
             blob = self.device.raw(['exec-out', 'tar -cf - -C /proc/device-tree .'], 300)
             if root and len(blob) < 1024:
