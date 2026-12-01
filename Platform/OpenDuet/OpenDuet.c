@@ -993,11 +993,12 @@ static efi_status bs_install_configuration_table(const efi_guid *guid, void *tab
 	return EFI_SUCCESS;
 }
 
+/* as the spec has it: a key from a memory map older than the last change is refused, and the caller reads the map
+ * again (HakiOS's loader never calls it; another UEFI program, Linux's stub, GRUB, does) */
 static efi_status bs_exit_boot_services(efi_handle image, uint64_t key)
 {
 	(void)image;
-	(void)key;
-	return EFI_SUCCESS;
+	return key == map_key ? EFI_SUCCESS : EFI_INVALID_PARAMETER;
 }
 
 static efi_status bs_locate_handle(int type, const efi_guid *guid, void *key, uint64_t *size, efi_handle *buffer)
