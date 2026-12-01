@@ -14,7 +14,7 @@ What HakiOS OpenCore is beside OpenCore, how it boots, and what it does not do.
 | Kernel | macOS's, from the disk | `OC/Kernel/kernel`, HakiOS's XNU |
 | Kexts | `OC/Kexts/` | built into the kernel; the phone's firmware in `OC/Firmware/` |
 | Tools | `OC/Tools/` | `OC/Tools/startup.sh`: commands run at every start |
-| boot-args | `NVRAM > Add > 7C436110-... > boot-args` | the same key |
+| boot-args | `NVRAM > Add > 7C436110-... > boot-args` | the same key; OpenDuet serves it as a UEFI variable, kept in RAM |
 | SMBIOS | `PlatformInfo > Generic` | `PlatformInfo > Generic` (the Apple device Darwin's files are for) and `Phone` |
 | Boot menu | builtin text picker (`Misc > Boot > PickerMode Builtin`), `UIScale` 2 | the same, on the phone's screen after the kernel; `console_scale=2` |
 | Validator | `ocvalidate` | `Utilities/ocvalidate`, and `opencore validate` |
@@ -96,7 +96,9 @@ Laid out as OpenCorePkg is.
 0, 1 or 2, else 1 (what ABLs of every generation take from `fastboot boot`); 3 and 4 are made too, for an ABL that
 will take nothing older (`Booter > Fastboot > HeaderVersion`). The phone's device trees go where that header keeps
 them: appended to the kernel (0, 1), the dtb section (2), or nowhere (3, 4: ABL takes them from `vendor_boot`).
-The header carries the phone's own `os_version` and a command line of its own, which a Pixel's bootloader asks for.
+The header carries the phone's own `os_version` and a command line of its own, its page size is the phone's own,
+and where the stock image has an AVB footer the image gets one with the same properties (a Pixel's bootloader
+reads the OS version there, not in the header). The image also carries the time it was packed: the phone's clock.
 
 The image is small (some 7 MiB) beside the stock one (often 64 or 96 MiB): the stock image is padded to its
 partition and carries Android's kernel and ramdisk, while this one carries OpenDuet and the payload only.
@@ -107,7 +109,8 @@ partition and carries Android's kernel and ramdisk, while this one carries OpenD
   `fastboot boot`, from RAM; a restart brings Android back. `ufs_write`, the one HakiOS argument that writes to
   storage, fails validation, as does `Misc > Security > AllowFlashWrite`.
 - **Root is asked for, never assumed**, and only used to read.
-- **What identifies the phone is left out of the dump**: serial number, IMEI, MEID, radio addresses.
+- **What identifies the phone is left out of the dump**: serial number, IMEI, MEID, radio addresses, the Wi-Fi,
+  Bluetooth and Ethernet addresses, and the name you gave the phone.
 - **The dump holds the maker's files** (firmware, the stock device trees). `out/` is git-ignored; keep it to yourself.
 
 ## What it cannot do
