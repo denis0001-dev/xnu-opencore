@@ -249,6 +249,7 @@ class Dump:
             self.note('root was asked for and is not there (or was refused on the phone): reading without it')
             root = False
         self.out.mkdir(parents=True, exist_ok=True)
+        earlier = self.earlier_files()
         props = self.properties()
         self.proc(root)
         self.display()
@@ -259,8 +260,32 @@ class Dump:
             self.stock_lk(props, partitions)
         if firmware:
             self.firmware()
+        if not firmware:
+            self.files.update({name: digest for name, digest in self.earlier_digests().items()
+                               if name.startswith('firmware/') and (self.out / name).is_file()})
         manifest = {'tool': f'HakiOS OpenCore {__version__}', 'date': datetime.datetime.now().isoformat(timespec='seconds'),
                     'root': root, 'device': props.get('ro.product.device', ''), 'notes': self.notes,
                     'files': dict(sorted(self.files.items()))}
         (self.out / 'manifest.json').write_text(json.dumps(manifest, indent=1))
+        # what an earlier dump wrote and this one did not (a boot image read with root then, not now) would be read as
+        # this phone's: gone
+        # (--no-firmware leaves the firmware an earlier dump pulled where it is)
+        stale = [name for name in earlier if name not in self.files and (self.out / name).is_file()
+                 and (firmware or not name.startswith('firmware/'))]
+        for name in stale:
+            (self.out / name).unlink()
+        if stale:
+            self.say(f'  {len(stale)} files of an earlier dump that this one did not make again were taken out')
         return self.out
+
+    def earlier_digests(self) -> dict[str, str]:
+        """The files the dump already in OUT wrote (its manifest's), each inside OUT, and their SHA-256."""
+        try:
+            listed = json.loads((self.out / 'manifest.json').read_text()).get('files', {})
+        except (OSError, ValueError):
+            return {}
+        out = self.out.resolve()
+        return {name: digest for name, digest in listed.items() if out in (out / name).resolve().parents}
+
+    def earlier_files(self) -> list[str]:
+        return list(self.earlier_digests())
