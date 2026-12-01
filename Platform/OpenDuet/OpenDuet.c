@@ -499,6 +499,13 @@ static int map_take(uint64_t base, uint64_t pages, uint32_t type)
 {
 	uint64_t end = base + pages * PAGE;
 
+	if ((base & (PAGE - 1)) || pages == 0 || end < base) {
+		return 0;
+	}
+	/* (room for the two descriptors a split can add: none is lost when the map is full) */
+	if (map_count + 2 > MAX_DESCRIPTORS) {
+		return 0;
+	}
 	for (unsigned i = 0; i < map_count; i++) {
 		efi_memory_descriptor *d = &map[i];
 		uint64_t d_end = d->physical_start + d->pages * PAGE;
