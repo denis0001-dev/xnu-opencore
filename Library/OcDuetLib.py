@@ -27,7 +27,7 @@ PAYLOAD_BASE = 0xF0000000                         # HakiOS's loader looks for it
 PAYLOAD_MAX = 0x04000000
 FLAGS = ['--target=aarch64-none-elf', '-ffreestanding', '-fno-builtin', '-nostdlib', '-fpie', '-mstrict-align',
          '-mgeneral-regs-only', '-O2', '-fno-stack-protector', '-fno-asynchronous-unwind-tables', '-fno-unwind-tables',
-         '-Wall']
+         '-Wall', '-Wextra', '-Wno-unused-parameter']     # (the services OpenDuet has not got take parameters they never read)
 
 
 class DuetError(RuntimeError):
