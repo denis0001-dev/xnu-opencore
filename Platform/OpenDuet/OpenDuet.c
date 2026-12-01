@@ -860,8 +860,12 @@ static efi_status bs_free_pool(void *buffer)
 	return EFI_SUCCESS;
 }
 
-/* events: a flag each, which nothing but the program itself ever signals */
-static uint8_t events[64];
+/* events: signalled by the program itself, or by their timer (SetTimer: relative or periodic, in 100 ns, read from
+ * the generic timer when they are checked or waited on; no notify functions are called) */
+static struct {
+	uint8_t used, signalled;
+	uint64_t due, period;                   /* counter ticks; due 0: no timer */
+} events[64];
 static unsigned events_used;
 
 static efi_status bs_create_event_ex(uint32_t type, uint64_t tpl, void *fn, const void *ctx, const efi_guid *group,
@@ -872,11 +876,22 @@ static efi_status bs_create_event_ex(uint32_t type, uint64_t tpl, void *fn, cons
 	(void)fn;
 	(void)ctx;
 	(void)group;
-	if (event == NULL || events_used >= sizeof(events)) {
+	if (event == NULL) {
+		return EFI_INVALID_PARAMETER;
+	}
+	unsigned i = 0;
+	while (i < events_used && events[i].used) {     /* (a closed one's place is taken again) */
+		i++;
+	}
+	if (i >= sizeof(events) / sizeof(events[0])) {
 		return EFI_OUT_OF_RESOURCES;
 	}
-	events[events_used] = 0;
-	*event = &events[events_used++];
+	memset(&events[i], 0, sizeof(events[i]));
+	events[i].used = 1;
+	if (i == events_used) {
+		events_used++;
+	}
+	*event = &events[i];
 	return EFI_SUCCESS;
 }
 
@@ -885,18 +900,47 @@ static efi_status bs_create_event(uint32_t type, uint64_t tpl, void *fn, void *c
 	return bs_create_event_ex(type, tpl, fn, ctx, NULL, event);
 }
 
+static int event_index(efi_event event)
+{
+	for (unsigned i = 0; i < events_used; i++) {
+		if (event == (efi_event)&events[i] && events[i].used) {
+			return (int)i;
+		}
+	}
+	return -1;
+}
+
+/* whether the event is signalled now: its timer, if it has one and is due, signals it (and a periodic one is set
+ * again) */
+static int event_ready(unsigned i)
+{
+	if (events[i].due && READ_SYSREG(CNTVCT_EL0) >= events[i].due) {
+		events[i].signalled = 1;
+		events[i].due = events[i].period ? READ_SYSREG(CNTVCT_EL0) + events[i].period : 0;
+	}
+	return events[i].signalled;
+}
+
 static efi_status bs_signal_event(efi_event event)
 {
-	if (event) {
-		*(uint8_t *)event = 1;
+	int i = event_index(event);
+
+	if (i < 0) {
+		return EFI_INVALID_PARAMETER;
 	}
+	events[i].signalled = 1;
 	return EFI_SUCCESS;
 }
 
 static efi_status bs_check_event(efi_event event)
 {
-	if (event && *(uint8_t *)event) {
-		*(uint8_t *)event = 0;
+	int i = event_index(event);
+
+	if (i < 0) {
+		return EFI_INVALID_PARAMETER;
+	}
+	if (event_ready((unsigned)i)) {
+		events[i].signalled = 0;
 		return EFI_SUCCESS;
 	}
 	return EFI_NOT_READY;
@@ -904,24 +948,57 @@ static efi_status bs_check_event(efi_event event)
 
 static efi_status bs_close_event(efi_event event)
 {
-	(void)event;
+	int i = event_index(event);
+
+	if (i < 0) {
+		return EFI_INVALID_PARAMETER;
+	}
+	events[i].used = 0;
 	return EFI_SUCCESS;
 }
 
+enum { TimerCancel, TimerPeriodic, TimerRelative };
+
 static efi_status bs_set_timer(efi_event event, int type, uint64_t time)
 {
-	(void)event;
-	(void)type;
-	(void)time;
-	return EFI_UNSUPPORTED;
+	int i = event_index(event);
+	uint64_t freq = READ_SYSREG(CNTFRQ_EL0);
+	/* 100 ns units to counter ticks, at least one */
+	uint64_t ticks = freq / 10000000 * time + (freq % 10000000) * time / 10000000;
+
+	if (i < 0 || type < TimerCancel || type > TimerRelative) {
+		return EFI_INVALID_PARAMETER;
+	}
+	if (ticks == 0) {
+		ticks = 1;
+	}
+	events[i].due = type == TimerCancel ? 0 : READ_SYSREG(CNTVCT_EL0) + ticks;
+	events[i].period = type == TimerPeriodic ? ticks : 0;
+	return EFI_SUCCESS;
 }
 
+/* the first of the events that is signalled, waited for; its signal is taken */
 static efi_status bs_wait_for_event(uint64_t n, efi_event *list, uint64_t *index)
 {
-	(void)n;
-	(void)list;
-	(void)index;
-	return EFI_UNSUPPORTED;
+	if (n == 0 || list == NULL || index == NULL) {
+		return EFI_INVALID_PARAMETER;
+	}
+	for (uint64_t k = 0; k < n; k++) {
+		if (event_index(list[k]) < 0) {
+			*index = k;
+			return EFI_INVALID_PARAMETER;
+		}
+	}
+	for (;;) {
+		for (uint64_t k = 0; k < n; k++) {
+			unsigned i = (unsigned)event_index(list[k]);
+			if (event_ready(i)) {
+				events[i].signalled = 0;
+				*index = k;
+				return EFI_SUCCESS;
+			}
+		}
+	}
 }
 
 static efi_status bs_stall(uint64_t us)
