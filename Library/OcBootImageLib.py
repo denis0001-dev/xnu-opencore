@@ -47,16 +47,23 @@ def payload(entries, cmdline: str = '', usb: bool = False) -> bytes:
 
 
 def payload_entries(blob: bytes) -> list[tuple[str, bytes]]:
+    """The entries of an XNUP payload, in order. ImageError for a payload cut short or not one at all."""
+    if len(blob) < 8:
+        raise ImageError('not an XNUP payload: too short')
     magic, size = struct.unpack_from('<II', blob)
     if magic != PAYLOAD_MAGIC:
         raise ImageError('not an XNUP payload')
+    if 8 + size > len(blob):
+        raise ImageError(f'the payload says {size} bytes; {len(blob) - 8} are there')
     at, end, out = 8, 8 + size, []
     while at + 24 <= end:
         name, length, _ = struct.unpack_from('<16sII', blob, at)
-        name = name.rstrip(b'\0').decode()
+        name = name.rstrip(b'\0').decode(errors='replace')
         if not name:
             break
         at += 24
+        if at + length > end:
+            raise ImageError(f'payload entry {name}: {length} bytes run past the payload\'s end')
         out.append((name, blob[at:at + length]))
         at += length + (-length % 16)
     return out
