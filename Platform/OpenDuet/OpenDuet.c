@@ -1768,9 +1768,17 @@ static uint64_t load_pe(const uint8_t *file, uint32_t size)
 	uint32_t entry = le32(opt + 16), image_size = le32(opt + 56), headers = le32(opt + 60);
 	uint64_t image_base = le64(opt + 24);
 	uint32_t reloc_rva = 0, reloc_size = 0;
-	if (le32(opt + 108) > 5) {
+	/* (every table read inside the file, every address inside the image: a damaged file stops here, it never has
+	 * OpenDuet write outside the memory it was given) */
+	if (opt + opt_size + (uint64_t)sections * 40 > file + size || image_size == 0 || entry >= image_size) {
+		fail("loader.efi: its headers are damaged", size);
+	}
+	if (opt_size >= 112 + 6 * 8 && le32(opt + 108) > 5) {
 		reloc_rva = le32(opt + 112 + 5 * 8);
 		reloc_size = le32(opt + 112 + 5 * 8 + 4);
+		if ((uint64_t)reloc_rva + reloc_size > image_size) {
+			fail("loader.efi: its relocations are outside the image", reloc_rva);
+		}
 	}
 	uint64_t at;
 	if (bs_allocate_pages(AllocateAnyPages, EfiLoaderCode, (image_size + PAGE - 1) / PAGE, &at) != EFI_SUCCESS) {
@@ -1792,13 +1800,17 @@ static uint64_t load_pe(const uint8_t *file, uint32_t size)
 	for (uint32_t off = 0; reloc_size && off + 8 <= reloc_size; ) {
 		const uint8_t *block = mem + reloc_rva + off;
 		uint32_t page = le32(block), length = le32(block + 4);
-		if (length < 8) {
+		if (length < 8 || length > reloc_size - off) {
 			break;
 		}
 		for (uint32_t k = 8; k + 2 <= length; k += 2) {
 			uint16_t e = le16(block + k);
 			if (e >> 12 == 10) {                            /* IMAGE_REL_BASED_DIR64 */
-				uint64_t *p = (uint64_t *)(mem + page + (e & 0xfff));
+				uint64_t where = (uint64_t)page + (e & 0xfff);
+				if (where + 8 > image_size) {
+					fail("loader.efi: a relocation outside the image", where);
+				}
+				uint64_t *p = (uint64_t *)(mem + where);
 				*p += delta;
 			}
 		}
