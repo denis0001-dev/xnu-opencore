@@ -9,6 +9,7 @@ memory map, the partitions' sizes, and the boot image's header and device trees.
   DUMP/partitions.json    the partitions by name: their block device and size
   DUMP/dtb/android.dtb    the phone's device tree (scrubbed), from /sys/firmware/fdt (root) or /proc/device-tree
   DUMP/boot/header.bin    the first 4 KiB of the active boot partition (root)
+  DUMP/boot/avb.json      its AVB footer: the partition's size, its properties and kernel command lines (root)
   DUMP/dtb/stock.dtb      the device trees of the stock boot image (root): what ABL picks the phone's from
   DUMP/bootloader/lk.img  MediaTek's stock LK (root)
   DUMP/firmware/          /vendor/firmware, the modem's and DSPs' images, the cameras' module files
@@ -26,7 +27,7 @@ import tarfile
 from pathlib import Path
 
 from . import __version__
-from . import OcBootImageLib as bootimg, OcDeviceTreeLib as fdt, OcSocLib as socs
+from . import OcAvbLib as avb, OcBootImageLib as bootimg, OcDeviceTreeLib as fdt, OcSocLib as socs
 from .OcAdbLib import Device, DeviceError
 
 PRIVATE_KEYS = re.compile(r'serial|imei|meid|iccid|imsi|wifimac|wifi\.mac|btmac|bt\.mac|macaddr|bdaddr|cpuid|uuid|'
@@ -187,6 +188,15 @@ class Dump:
             self.note('the boot partition was not read: the device trees for ABL are the live one')
             return
         self.write('boot/header.bin', boot[:4096])
+        try:
+            footer = avb.read_footer(boot)
+        except avb.AvbError as error:
+            footer = None
+            self.note(f'the boot partition\'s AVB footer was not read: {error}')
+        if footer:
+            # (a Pixel's bootloader reads the OS version from here, not from the header)
+            self.write('boot/avb.json', json.dumps(footer, indent=1))
+            self.say(f'  AVB footer: {len(footer["properties"])} properties, partition {footer["partition_size"] >> 20} MiB')
         dtbs = bootimg.stock_dtbs(boot, blobs.get('vendor_boot', b''))
         if dtbs:
             self.write('dtb/stock.dtb', dtbs)

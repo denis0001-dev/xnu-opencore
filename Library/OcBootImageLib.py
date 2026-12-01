@@ -67,8 +67,8 @@ def android_image(kernel: bytes, header_version: int = 1, dtb: bytes = b'', os_v
                   cmdline: str = CMDLINE) -> bytes:
     """An Android boot image, header v0 to v4, as mkbootimg makes it. DTB goes into v2's dtb section; v0 and v1 carry
     the trees appended to the kernel (the caller's), v3 and v4 have none: ABL takes them from vendor_boot.
-    OS_VERSION (os_version_of) and CMDLINE fill the header's own: a Pixel's bootloader refuses an image without them
-    ("boot.img missing cmdline or OS version"); OpenDuet reads neither."""
+    OS_VERSION (os_version_of) and CMDLINE fill the header's own; OpenDuet reads neither. (A Pixel's bootloader takes
+    the OS version from the AVB footer instead: OcAvbLib.)"""
     if header_version not in (0, 1, 2, 3, 4):
         raise ImageError(f'header version {header_version}: 0 to 4 are made here')
 

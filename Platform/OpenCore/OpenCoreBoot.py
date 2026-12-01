@@ -12,7 +12,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from Library import OcBootImageLib, OcDuetLib
+from Library import OcAvbLib, OcBootImageLib, OcDuetLib
 from Library import OcConfigurationLib as C
 from Library.OcAdbLib import HELP, Device
 
@@ -54,7 +54,10 @@ def image_of(efi: Path, payload_blob: bytes, out: Path) -> Path:
                                      dtb.read_bytes() if dtb.is_file() else b'', fb,
                                      config['Booter']['Fastboot']['HeaderVersion'], uefi['PayloadBase'],
                                      config['Booter']['Fastboot']['OsVersion'], config['Booter']['Fastboot']['Cmdline'])
-    except OcDuetLib.DuetError as error:
+        avb = config['Booter']['Fastboot']['Avb']
+        if avb['Footer']:
+            image = OcAvbLib.hash_footer(image, avb['PartitionSize'], avb['Properties'], avb['KernelCmdline'])
+    except (OcDuetLib.DuetError, OcAvbLib.AvbError) as error:
         raise Stop(str(error))
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(image)

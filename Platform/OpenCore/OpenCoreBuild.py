@@ -77,12 +77,22 @@ def header_version(p: dict) -> int:
     return found if found in (0, 1, 2) else 1
 
 
+def avb_of(p: dict) -> dict:
+    """Booter > Fastboot > Avb: the phone's own boot image's AVB footer, its properties and command lines, around the
+    new image, padded to the same partition size; none when the phone's boot image has none."""
+    stock = p['boot'].get('avb')
+    if not stock:
+        return {'Footer': False, 'PartitionSize': 0, 'Properties': {}, 'KernelCmdline': []}
+    return {'Footer': True, 'PartitionSize': stock['partition_size'], 'Properties': dict(stock['properties']),
+            'KernelCmdline': list(stock['kernel_cmdline'])}
+
+
 def make_config(p: dict, args: list[str], dtb_from: str, firmware: list[dict]) -> dict:
     screen = OcRamDiskLib.screen_of(p['display'].get('width'), p['display'].get('height'), C.console_scale(args))
     return {
         'Booter': {
             'Fastboot': {'Product': p['codename'], 'HeaderVersion': header_version(p), 'OsVersion': p['boot']['os_version'],
-                         'Cmdline': OcBootImage.CMDLINE},
+                         'Cmdline': OcBootImage.CMDLINE, 'Avb': avb_of(p)},
             'Loader': {'Path': C.LOADER, 'FramebufferBase': p['display'].get('framebuffer', 0)},
         },
         'DeviceTree': {'Board': f'{C.DEVICE_TREE}/board.dts', 'SoC': f'{C.DEVICE_TREE}/soc.dtsi'},

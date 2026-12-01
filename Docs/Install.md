@@ -141,4 +141,5 @@ this terminal.
 | `made by OpenCore 0.1` | `./opencore build out/NAME/dump`: the folder is made again in the new layout |
 | a red screen | OpenDuet stopped; the stripes above it say where. `./opencore qemu out/NAME/EFI --duet` |
 | ABL refuses the image | `./opencore dump --root`, then build again: the stock boot image's device trees |
+| `boot.img missing cmdline or OS version` (a Pixel) | `./opencore dump --root`, or the stock `boot.img` copied to `out/NAME/dump/boot/boot.img`; then build again: its AVB footer is carried over |
 | back to Android | hold power 15 s |

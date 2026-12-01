@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-from . import OcBootImageLib as bootimg, OcDeviceTreeLib as fdt, OcSocLib as socs
+from . import OcAvbLib as avb, OcBootImageLib as bootimg, OcDeviceTreeLib as fdt, OcSocLib as socs
 
 DEVICES = json.loads((Path(__file__).resolve().parents[1] / 'Include/Devices.json').read_text())
 APPLE = {'name': 'iPhone 11', 'model': 'iPhone12,1', 'system': 'iOS'}
@@ -148,6 +148,19 @@ def profile(dump: Path) -> dict:
     # the os_version a boot image is to carry: the phone's own boot image's, else its Android and security patch
     p['boot']['os_version'] = bootimg.os_version_of(props.get('ro.build.version.release', ''),
                                                     props.get('ro.build.version.security_patch', ''))
+    # the AVB footer a boot image is to carry: the phone's own boot image's properties (a Pixel's bootloader reads the
+    # OS version there), else none
+    # (DUMP/boot/boot.img: the stock boot image, put there by hand, for a dump made without root)
+    stock = dump / 'boot/boot.img'
+    if (dump / 'boot/avb.json').is_file():
+        p['boot']['avb'] = json.loads((dump / 'boot/avb.json').read_text())
+    elif stock.is_file():
+        try:
+            p['boot']['avb'] = avb.read_footer(stock.read_bytes())
+        except avb.AvbError:
+            pass
+    if not header.is_file() and stock.is_file():
+        header = stock
     if header.is_file():
         p['boot']['header_version'] = bootimg.header_version(header.read_bytes())
         p['boot']['os_version'] = bootimg.stock_os_version(header.read_bytes()) or p['boot']['os_version']

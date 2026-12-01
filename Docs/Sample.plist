@@ -20,6 +20,17 @@
 			<integer>469762439</integer>
 			<key>Cmdline</key>
 			<string>opencore</string>
+			<key>Avb</key>
+			<dict>
+				<key>Footer</key>
+				<false/>
+				<key>PartitionSize</key>
+				<integer>0</integer>
+				<key>Properties</key>
+				<dict/>
+				<key>KernelCmdline</key>
+				<array/>
+			</dict>
 		</dict>
 		<key>Loader</key>
 		<dict>

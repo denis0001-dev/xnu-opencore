@@ -76,7 +76,8 @@ What validation checks:
 | --- | --- |
 | a key of the wrong type | a key missing (its failsafe is taken), or unknown |
 | `Booter > Fastboot > Product` empty | `Booter > Loader > FramebufferBase` 0 |
-| `OsVersion` 0 with header 3 or 4 | `OsVersion` 0 below 3; `Cmdline` empty |
+| `OsVersion` 0 with header 3 or 4, and no AVB `os_version` | the same below 3; `Cmdline` empty |
+| `Avb > PartitionSize` not a multiple of 4096 | |
 | `HeaderVersion` not 0 to 4 | no `Misc > Tools` entry enabled, or its script missing |
 | `UEFI > PayloadBase` in a reserved region of the phone | `Misc > Boot > Timeout` 0 with the menu shown |
 | `ufs_write` in `boot-args`; `AllowFlashWrite` true | the loader or kernel does not name the board |
@@ -186,7 +187,23 @@ How the phone gets to the loader: which phone, which boot image, which loader.
    **Type**: `plist string`\
    **Failsafe**: `opencore`\
    **Description**: the boot image header's own command line. OpenDuet does not read it; it is there because some
-   bootloaders (a Pixel's) refuse an image whose command line is empty.
+   bootloaders refuse an image whose command line is empty.
+
+5. **`Avb`**\
+   **Type**: `plist dict`\
+   **Description**: an Android Verified Boot footer on the image, as `avbtool add_hash_footer` writes it. A bootloader
+   that no longer reads the header's `os_version` takes it from here (a Pixel's: its own boot image has the header's
+   fields empty, and an image without the footer gets "boot.img missing cmdline or OS version"). The footer is not
+   signed: an unlocked bootloader boots it, as it boots a Magisk-patched image. `opencore build` fills it from the
+   phone's own boot image (`opencore dump --root`, or the stock image put at `DUMP/boot/boot.img` by hand).
+
+   - **`Footer`** (`plist boolean`, failsafe `false`): add the footer.
+   - **`PartitionSize`** (`plist integer`, failsafe `0`): the image is padded to this size and the footer is in its
+     last 64 bytes, as on the phone's boot partition. `0`: as small as it can be.
+   - **`Properties`** (`plist dict` of strings, failsafe empty): AVB properties, the stock image's, for example
+     `com.android.build.boot.os_version` `13` and `com.android.build.boot.security_patch` `2023-08-05`.
+   - **`KernelCmdline`** (`plist array` of strings, failsafe empty): kernel command line descriptors, the stock
+     image's.
 
 ### 4.4 Loader Properties
 

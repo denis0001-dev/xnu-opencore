@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.2
+
+- An AVB footer on the boot image (`Booter > Fastboot > Avb`), with the phone's own boot image's properties: a Pixel's
+  bootloader takes the OS version from there, not from the header, and its stock image has the header's fields empty.
+  `opencore dump --root` keeps the stock footer (`DUMP/boot/avb.json`); a stock image put at `DUMP/boot/boot.img` by
+  hand does as well.
+
 ## 0.7.1
 
 - Boot image headers carry an `os_version` and a command line (`Booter > Fastboot > OsVersion`, `Cmdline`): a

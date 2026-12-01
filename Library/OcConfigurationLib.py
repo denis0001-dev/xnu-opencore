@@ -55,7 +55,9 @@ NEVER = ('ufs_write',)           # the one argument that writes to the phone's s
 SCHEMA = {
     'Booter': {
         'Fastboot': {'Product': (str, ''), 'HeaderVersion': (int, 1), 'OsVersion': (int, 0),
-                     'Cmdline': (str, 'opencore')},
+                     'Cmdline': (str, 'opencore'),
+                     'Avb': {'Footer': (bool, False), 'PartitionSize': (int, 0), 'Properties': (dict, {}),
+                             'KernelCmdline': [(str, '')]}},
         'Loader': {'Path': (str, LOADER), 'FramebufferBase': (int, 0)},
     },
     'DeviceTree': {'Board': (str, f'{DEVICE_TREE}/board.dts'), 'SoC': (str, f'{DEVICE_TREE}/soc.dtsi')},
@@ -261,10 +263,18 @@ def check_config(config: dict) -> tuple[list[str], list[str]]:
     elif boot['ShowPicker'] and boot['Timeout'] == 0:
         warnings.append('Misc > Boot > Timeout: 0 waits for a choice; a phone has no keyboard, it will wait for ever')
     fastboot = config['Booter']['Fastboot']
-    if not fastboot['OsVersion']:
+    avb = fastboot['Avb']
+    avb_version = avb['Footer'] and 'com.android.build.boot.os_version' in avb['Properties']
+    if not fastboot['OsVersion'] and not avb_version:
         (errors if fastboot['HeaderVersion'] >= 3 else warnings).append(
-            'Booter > Fastboot > OsVersion: 0; a bootloader may refuse the image ("missing cmdline or OS version": a '
-            'Pixel\'s does for header 3 and 4). opencore build takes it from the phone\'s boot image or its Android')
+            'Booter > Fastboot > OsVersion: 0, and no AVB footer with com.android.build.boot.os_version; a bootloader '
+            'may refuse the image ("missing cmdline or OS version": a Pixel\'s does). opencore dump --root, then '
+            'opencore build, takes both from the phone\'s own boot image')
+    for key, value in avb['Properties'].items():
+        if not isinstance(value, str):
+            errors.append(f'Booter > Fastboot > Avb > Properties > {key}: a string is needed')
+    if avb['PartitionSize'] < 0 or avb['PartitionSize'] % 4096:
+        errors.append('Booter > Fastboot > Avb > PartitionSize: 0, or the boot partition\'s size (a multiple of 4096)')
     if not fastboot['Cmdline'].strip():
         warnings.append('Booter > Fastboot > Cmdline: empty; a bootloader may refuse the image (a Pixel\'s does)')
     if config['Booter']['Fastboot']['HeaderVersion'] not in (0, 1, 2, 3, 4):
