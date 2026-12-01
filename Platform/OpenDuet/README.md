@@ -22,7 +22,8 @@ fastboot boot boot.img
        cached mapping of a protected region faults the moment the CPU reads ahead into it); MMIO below 4 GiB as device
     3. the payload copied to its base (0xF0000000: where HakiOS's loader looks)
     4. the UEFI: memory map, pages and pool (given back when freed), GOP with Blt (the framebuffer ABL left lit),
-       stall, events, text out, reset (PSCI), variables kept in RAM (boot-args under Apple's GUID from the start,
+       stall, events (signalled, or by a timer: SetTimer, WaitForEvent), text out, reset (PSCI), LoadOptions (the
+       payload's command line, UTF-16), variables kept in RAM (boot-args under Apple's GUID from the start,
        as OpenCore's NVRAM > Add puts it; 16 of them, 1 KiB each; a restart forgets them), and GetTime: the time
        OpenCore packed the image, counted on by the timer (HakiOS's loader gives it to the kernel as boot-epoch)
     5. loader.efi from the payload, laid out and relocated as a PE32+ program, and started
