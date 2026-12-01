@@ -83,7 +83,7 @@ What validation checks:
 | `ufs_write` in `boot-args`; `AllowFlashWrite` true | the loader or kernel does not name the board |
 | `PlatformInfo > Phone > Vendor` not one HakiOS boots | a file changed since `opencore build` |
 | `PickerMode` not `Builtin`; `Timeout` below 0 | no RAM disk: the kernel will wait for a root |
-| a file the config names is missing | |
+| a file the config names is missing, or not what it should be (the loader a PE, the kernel a Mach-O, the RAM disk APFS) | |
 | `UEFI > Driver` not OpenDuet; `Output > Stride` below `Width` | `UEFI > DeviceTree` the live tree; no `Output` size |
 | `device-tree.dtb` not a device tree; the root over 60 MiB | |
 

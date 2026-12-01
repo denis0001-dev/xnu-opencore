@@ -406,6 +406,15 @@ def check_files(efi: Path, config: dict) -> tuple[list[str], list[str]]:
         if len(line.encode()) > 255:
             warnings.append(f'Misc > Tools: a command of {len(line.encode())} bytes; launchd runs the first 255')
             break
+    # each part what it says it is: a file put in the wrong place boots nothing, and says nothing on the phone
+    for key, magic, at, what in (('Booter > Loader > Path', b'MZ', 0, 'a UEFI program (PE)'),
+                                 ('Kernel > Path', b'\xcf\xfa\xed\xfe', 0, 'an arm64 Mach-O kernel')):
+        path = efi / paths[key]
+        if path.is_file():
+            with open(path, 'rb') as f:
+                f.seek(at)
+                if f.read(len(magic)) != magic:
+                    errors.append(f'{key}: {paths[key]} is not {what}')
     driver, dtb = efi / uefi['Driver'], efi / uefi['DeviceTree']
     if driver.is_file():
         head = driver.read_bytes()[:0x48]
@@ -437,6 +446,11 @@ def check_files(efi: Path, config: dict) -> tuple[list[str], list[str]]:
                         'for a root (opencore root EFI)')
     elif root.stat().st_size > 60 << 20:
         errors.append(f'{root.relative_to(efi)}: over 60 MiB, it does not fit in a boot image')
+    else:
+        with open(root, 'rb') as f:
+            f.seek(32)
+            if f.read(4) != b'NXSB':
+                errors.append(f'{root.relative_to(efi)}: not an APFS image (opencore root EFI makes the RAM disk)')
     return errors, warnings
 
 
