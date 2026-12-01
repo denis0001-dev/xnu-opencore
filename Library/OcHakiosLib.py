@@ -15,8 +15,12 @@ def find(given: Path | None) -> Path | None:
     """A HakiOS kernel checkout: the one given (and only it), else one in the usual places."""
     candidates = [given] if given else [where / name for where in (BESIDE, Path.home()) for name in PLACES]
     found = [c for c in candidates if (c / 'arch/arm64/boot').is_dir()]
-    # (one with its loader built first: a fresh clone beside a working one is not the one to take)
-    found.sort(key=lambda c: not (c / 'arch/arm64/boot/loader.efi').is_file())
+    # (one with its loader built first, the most recently built of them: a fresh clone beside a working one is not the
+    # one to take, nor an old checkout beside the one being worked on)
+    def built(c: Path) -> float:
+        loader = c / 'arch/arm64/boot/loader.efi'
+        return loader.stat().st_mtime if loader.is_file() else 0.0
+    found.sort(key=lambda c: (built(c) == 0.0, -built(c)))
     return found[0].resolve() if found else None
 
 
