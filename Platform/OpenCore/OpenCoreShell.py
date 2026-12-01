@@ -23,7 +23,8 @@ from .OpenCoreUi import Stop, say, yes
 
 ESCAPES = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]|\x1b[78]|\r')
 BEGIN, END = '--- opencore: begin ---', '--- opencore: end ---'
-KERNEL_LINES = re.compile(r'^(GenericARMPE:|thermal:|tl: |backlight:|AppleKeyStore|IOKit|vm: |apfs: )')
+KERNEL_LINES = re.compile(r'^(GenericARMPE:|thermal:|tl: |backlight:|AppleKeyStore|IOKit|vm: |apfs: |'
+                          r'memory: free \d|rtc: |ifnet_attach: |dlil_init: |zone_init: )')
 
 
 def commands_output(log: str) -> str:
