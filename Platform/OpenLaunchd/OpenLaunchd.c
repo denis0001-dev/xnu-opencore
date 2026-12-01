@@ -432,11 +432,11 @@ void start_with_stack(long *stack)
 	advance();
 	oc_log("Handing over to the shell", 0);
 	say("a shell on the console: help lists what it can do\n");
+	say("# ");
 	for (;;) {
-		say("# ");
 		long got = syscall6(SYS_read, console, (long)text, sizeof(text) - 1, 0, 0, 0);
 		if (got <= 0) {
-			sleep_us(200000);
+			sleep_us(200000);           /* (no keyboard: the prompt is not said again and again) */
 			continue;
 		}
 		text[got] = '\0';
@@ -446,6 +446,7 @@ void start_with_stack(long *stack)
 			}
 		}
 		run(text);
+		say("# ");
 	}
 	(void)say_n;
 }
