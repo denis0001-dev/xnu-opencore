@@ -22,13 +22,15 @@ fastboot boot boot.img
        cached mapping of a protected region faults the moment the CPU reads ahead into it); MMIO below 4 GiB as device
     3. the payload copied to its base (0xF0000000: where HakiOS's loader looks)
     4. the UEFI: memory map, pages and pool (given back when freed), GOP with Blt (the framebuffer ABL left lit),
-       stall, events, text out, reset (PSCI), and variables kept in RAM: boot-args under Apple's GUID from the
-       start, as OpenCore's NVRAM > Add puts it (16 of them, 1 KiB each; a restart forgets them)
+       stall, events, text out, reset (PSCI), variables kept in RAM (boot-args under Apple's GUID from the start,
+       as OpenCore's NVRAM > Add puts it; 16 of them, 1 KiB each; a restart forgets them), and GetTime: the time
+       OpenCore packed the image, counted on by the timer (HakiOS's loader gives it to the kernel as boot-epoch)
     5. loader.efi from the payload, laid out and relocated as a PE32+ program, and started
 ```
 
 What is per phone is not in the code but in the config block at 0x40 of the image (`struct duet_config`), which
-`Library/OcDuetLib.py` fills in when it packs: the screen (base, width, height, stride), the payload's place.
+`Library/OcDuetLib.py` fills in when it packs: the screen (base, width, height, stride), the payload's place, the
+time.
 
 ## Seeing where it stopped
 

@@ -30,6 +30,7 @@ struct duet_config {
 	uint32_t fb_width, fb_height, fb_stride, fb_bpp;        /* pixels, pixels, pixels a line, bits a pixel */
 	uint64_t uart_base;             /* a PL011's registers; 0: the tree's, if it has one */
 	uint32_t flags, pad;
+	uint64_t epoch;                 /* seconds since 1970 when OpenCore packed the image; 0: no clock */
 };
 extern struct duet_config duet_config;
 
@@ -1293,7 +1294,6 @@ static void rt_reset_system(int type, efi_status status, uint64_t size, const vo
 	}
 }
 
-NOT_HERE(rt_get_time, void *t, void *c)
 NOT_HERE(rt_set_time, void *t)
 NOT_HERE(rt_get_wakeup_time, uint8_t *e, uint8_t *p, void *t)
 NOT_HERE(rt_set_wakeup_time, uint8_t e, void *t)
@@ -1303,6 +1303,50 @@ NOT_HERE(rt_get_next_high_monotonic_count, uint32_t *c)
 NOT_HERE(rt_update_capsule, void **c, uint64_t n, uint64_t s)
 NOT_HERE(rt_query_capsule_capabilities, void **c, uint64_t n, uint64_t *m, int *r)
 NOT_HERE(rt_query_variable_info, uint32_t a, uint64_t *m, uint64_t *r, uint64_t *s)
+
+/* --- the clock: the time OpenCore packed the image, and the counter since OpenDuet started ---------------------
+ * A phone gives OpenDuet no clock it can read; `opencore boot` packs the image right before it sends it, so this
+ * is the time to within the seconds the sending took. HakiOS's loader hands it to the kernel (boot-epoch). */
+static uint64_t started_count;
+
+typedef struct {
+	uint16_t year;
+	uint8_t month, day, hour, minute, second, pad1;
+	uint32_t nanosecond;
+	int16_t timezone;
+	uint8_t daylight, pad2;
+} efi_time;
+
+static efi_status rt_get_time(void *time, void *capabilities)
+{
+	struct duet_config *c = &duet_config;
+	efi_time *t = time;
+
+	(void)capabilities;
+	if (t == NULL) {
+		return EFI_INVALID_PARAMETER;
+	}
+	if (c->epoch == 0) {
+		return EFI_UNSUPPORTED;
+	}
+	uint64_t freq = READ_SYSREG(CNTFRQ_EL0), ticks = READ_SYSREG(CNTVCT_EL0) - started_count;
+	uint64_t secs = c->epoch + (freq ? ticks / freq : 0);
+	/* days since 1970 to a date (Howard Hinnant's civil_from_days) */
+	int64_t z = (int64_t)(secs / 86400) + 719468, era = z / 146097;
+	uint64_t doe = (uint64_t)(z - era * 146097);
+	uint64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+	uint64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+	uint64_t day = doy - (153 * mp + 2) / 5 + 1, month = mp < 10 ? mp + 3 : mp - 9;
+	memset(t, 0, sizeof(*t));
+	t->year = (uint16_t)(yoe + era * 400 + (month <= 2));
+	t->month = (uint8_t)month;
+	t->day = (uint8_t)day;
+	t->hour = (uint8_t)(secs % 86400 / 3600);
+	t->minute = (uint8_t)(secs % 3600 / 60);
+	t->second = (uint8_t)(secs % 60);
+	t->timezone = 0x7FF;                    /* (unspecified: the time is UTC) */
+	return EFI_SUCCESS;
+}
 
 /* --- the variables: kept in RAM for this boot, an NVRAM with no flash behind it ----------------------------------
  * As OpenCore's NVRAM > Add: boot-args, under Apple's GUID, is there from the start (the payload's command line);
@@ -1702,6 +1746,7 @@ void duet_main(const uint8_t *dtb, uint8_t *base)
 	const uint8_t *payload = NULL;
 	uint64_t payload_size = 0;
 
+	started_count = READ_SYSREG(CNTVCT_EL0);
 	screen_ready = c->fb_base != 0;          /* (the MMU off: the framebuffer is plain memory to write) */
 	stripe(0, 0xffffff);
 	if (be32(dtb) != 0xd00dfeed) {

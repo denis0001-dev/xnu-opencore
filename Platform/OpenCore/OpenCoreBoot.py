@@ -33,10 +33,12 @@ def size_text(n: int) -> str:
 def _duet_lines(inner: bytes) -> list[str]:
     """OpenDuet's config block and the payload behind it, as describe says them."""
     (_, version, payload_at, base, room, fb, width, height, stride, bpp, uart,
-     flags) = OcDuetLib.CONFIG.unpack_from(inner, OcDuetLib.CONFIG_AT)
+     flags, epoch) = OcDuetLib.CONFIG.unpack_from(inner, OcDuetLib.CONFIG_AT)
     lines = [f'OpenDuet config v{version}: payload at +{payload_at:#x} to {base:#x} (room {size_text(room)}), '
              + (f'screen {width}x{height} stride {stride} at {fb:#x}' if fb else 'no screen given (no GOP: Booter > Loader > FramebufferBase and UEFI > Output)')
-             + (f', UART {uart:#x}' if uart else '')]
+             + (f', UART {uart:#x}' if uart else ''),
+             'clock: ' + (time.strftime('%Y-%m-%d %H:%M:%S UTC, when it was packed', time.gmtime(epoch)) if epoch
+                          else 'none (GetTime unsupported)')]
     if payload_at:
         try:
             for name, data in OcBootImageLib.payload_entries(inner[payload_at:]):

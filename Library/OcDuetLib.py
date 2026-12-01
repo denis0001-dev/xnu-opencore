@@ -14,6 +14,7 @@ import gzip
 import struct
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from . import OcBootImageLib
@@ -21,7 +22,7 @@ from .OcHakiosLib import first
 
 SOURCE = Path(__file__).resolve().parents[1] / 'Platform/OpenDuet'
 CONFIG_AT = 0x40
-CONFIG = struct.Struct('<4sIQQQQIIIIQI4x')        # OpenDuet.c, struct duet_config
+CONFIG = struct.Struct('<4sIQQQQIIIIQI4xQ')       # OpenDuet.c, struct duet_config
 PAYLOAD_BASE = 0xF0000000                         # HakiOS's loader looks for its payload there (conventions.h)
 PAYLOAD_MAX = 0x04000000
 FLAGS = ['--target=aarch64-none-elf', '-ffreestanding', '-fno-builtin', '-nostdlib', '-fpie', '-mstrict-align',
@@ -80,14 +81,15 @@ def build(out: Path) -> Path:
 
 
 def configure(image: bytes, fb: tuple[int, int, int, int] | None, payload_size: int = 0, uart: int = 0,
-              payload_base: int = PAYLOAD_BASE, payload_max: int = PAYLOAD_MAX) -> bytes:
+              payload_base: int = PAYLOAD_BASE, payload_max: int = PAYLOAD_MAX, epoch: int | None = None) -> bytes:
     """IMAGE with its config block filled in: FB (base, width, height, stride in pixels) or None, the payload that
     follows it, a UART. image_size in the arm64 header is made to cover the payload, so that ABL puts nothing there."""
     if image[CONFIG_AT:CONFIG_AT + 4] != b'ODCF':
         raise DuetError('not an OpenDuet image')
     base, width, height, stride = fb or (0, 0, 0, 0)
+    # (EPOCH: the time now, unless given; OpenDuet's GetTime counts on from it)
     block = CONFIG.pack(b'ODCF', 1, len(image) if payload_size else 0, payload_base, payload_max, base, width, height,
-                        stride, 32, uart, 0)
+                        stride, 32, uart, 0, int(time.time()) if epoch is None else epoch)
     out = bytearray(image)
     out[CONFIG_AT:CONFIG_AT + CONFIG.size] = block
     struct.pack_into('<Q', out, 16, len(image) + payload_size + (-payload_size % 4096))
