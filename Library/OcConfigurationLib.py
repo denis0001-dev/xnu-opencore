@@ -285,6 +285,13 @@ def check_config(config: dict) -> tuple[list[str], list[str]]:
     for where, path in named_paths(config):
         if path.startswith(('/', '\\')) or ':' in path[:3] or '..' in path.replace('\\', '/').split('/'):
             errors.append(f'{where}: {path} is outside the EFI folder; paths are from it (OC/...)')
+    base = config['UEFI']['PayloadBase']
+    if base <= 0 or base % 0x200000 or base + 0x04000000 > 1 << 39:
+        errors.append(f'UEFI > PayloadBase: {base:#x}; a 2 MiB-aligned address under 512 GiB is needed (HakiOS\'s '
+                      f'loader looks at {PAYLOAD_BASE:#x})')
+    elif base != PAYLOAD_BASE:
+        warnings.append(f'UEFI > PayloadBase: {base:#x}; HakiOS\'s loader looks for its payload at {PAYLOAD_BASE:#x} '
+                        'unless it was built otherwise')
     output = config['UEFI']['Output']
     if config['Booter']['Loader']['FramebufferBase'] and not (output['Width'] and output['Height']):
         warnings.append('UEFI > Output: no width and height; OpenDuet gives the loader no screen (GOP)')
