@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -92,10 +93,14 @@ class Device:
         return out
 
     def has_root(self) -> bool:
-        return 'uid=0' in self.shell("su -c 'id'", 40)
+        return 'uid=0' in self.su('id', 40)
+
+    def su(self, command: str, timeout: int = 30) -> str:
+        """COMMAND run as root, quoted whole for the phone's shell (a quote or a space in it stays inside su -c)."""
+        return self.shell(f'su -c {shlex.quote(command)}', timeout)
 
     def su_bytes(self, command: str, timeout: int = 900) -> bytes:
-        return self.raw(['exec-out', f"su -c '{command}'"], timeout)
+        return self.raw(['exec-out', f'su -c {shlex.quote(command)}'], timeout)
 
     def pull(self, remote: str, local: Path, timeout: int = 1800) -> bool:
         local.parent.mkdir(parents=True, exist_ok=True)

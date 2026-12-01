@@ -97,11 +97,11 @@ class Dump:
                 self.write(f'proc/{name}', text)
         cmdline = self.device.shell('cat /proc/cmdline')
         if root and ('denied' in cmdline or not cmdline.strip()):
-            cmdline = self.device.shell("su -c 'cat /proc/cmdline'")
+            cmdline = self.device.su('cat /proc/cmdline')
         if cmdline.strip() and 'denied' not in cmdline:
             self.write('proc/cmdline', redact_cmdline(cmdline) + '\n')
         if root:
-            iomem = self.device.shell("su -c 'cat /proc/iomem'")
+            iomem = self.device.su('cat /proc/iomem')
             if re.search(r'[0-9a-f]{8}-[0-9a-f]{8}', iomem):
                 self.write('proc/iomem', iomem)
 
@@ -127,7 +127,7 @@ class Dump:
         for where in ('/dev/block/by-name', '/dev/block/bootdevice/by-name'):
             listing = self.device.shell(f'ls -l {where}/')
             if root and ('denied' in listing or '->' not in listing):
-                listing = self.device.shell(f"su -c 'ls -l {where}/'")
+                listing = self.device.su(f'ls -l {where}/')
             for line in listing.splitlines():
                 match = re.search(r'\s(\S+) -> (\S+)$', line)
                 if match:
