@@ -219,7 +219,8 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument('--add-board', action='store_true', help='build: a phone HakiOS does not know yet: its package '
                     'into the HakiOS checkout, the kernel and loader built again with it')
     ap.add_argument('--json', action='store_true', help='info: the profile as JSON')
-    ap.add_argument('--secs', type=int, help='run, boot: seconds the kernel runs before it comes back to the loader (run: 60)')
+    ap.add_argument('--secs', type=int, help='run, boot: seconds the kernel runs before it comes back to the loader (run: 60); '
+                    'qemu --duet --until: seconds to wait for the text (300)')
     return ap
 
 
@@ -296,7 +297,7 @@ def main(argv=None, device: Device | None = None, ask=input) -> int:
             return OpenCoreShell.shell(device, need(a.path, 'EFI folder'), ask, a.via, a.secs or 45,
                                        a.commands if a.command == 'exec' else None)
         if a.command == 'qemu' and a.duet:
-            return OpenCoreShell.qemu_duet(need(a.path, 'EFI folder'), a.until)
+            return OpenCoreShell.qemu_duet(need(a.path, 'EFI folder'), a.until, a.secs or 300)
         if a.command == 'qemu':
             return OpenCoreShell.qemu(need(a.path, 'EFI folder'), a.screenshot,
                                       a.typed.replace(';', '\n') if a.typed else None, a.until, not a.no_picker)
