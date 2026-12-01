@@ -47,8 +47,7 @@ void duet_fault(uint64_t vector, uint64_t esr, uint64_t elr, uint64_t far);
 #define READ_SYSREG(r)  ({ uint64_t v; __asm__ volatile ("mrs %0, " #r : "=r"(v)); v; })
 
 /* --- memory, strings: no libc here, and until the MMU is on every access must be aligned --------------------- */
-void *
-memset(void *to, int value, size_t n)
+void *memset(void *to, int value, size_t n)
 {
 	uint8_t *t = to;
 
@@ -63,8 +62,7 @@ memset(void *to, int value, size_t n)
 	return to;
 }
 
-void *
-memmove(void *to, const void *from, size_t n)
+void *memmove(void *to, const void *from, size_t n)
 {
 	uint8_t *t = to;
 	const uint8_t *f = from;
@@ -91,14 +89,12 @@ memmove(void *to, const void *from, size_t n)
 	return to;
 }
 
-void *
-memcpy(void *to, const void *from, size_t n)
+void *memcpy(void *to, const void *from, size_t n)
 {
 	return memmove(to, from, n);
 }
 
-static int
-bytes_same(const void *a, const void *b, size_t n)
+static int bytes_same(const void *a, const void *b, size_t n)
 {
 	const uint8_t *x = a, *y = b;
 
@@ -110,8 +106,7 @@ bytes_same(const void *a, const void *b, size_t n)
 	return 1;
 }
 
-static size_t
-cstrlen(const char *s)
+static size_t cstrlen(const char *s)
 {
 	size_t n = 0;
 
@@ -121,8 +116,7 @@ cstrlen(const char *s)
 	return n;
 }
 
-static int
-starts(const char *s, const char *prefix)
+static int starts(const char *s, const char *prefix)
 {
 	return bytes_same(s, prefix, cstrlen(prefix));
 }
@@ -130,8 +124,7 @@ starts(const char *s, const char *prefix)
 /* --- the UART (QEMU's PL011; a phone has none OpenDuet can use) ------------------------------------------------ */
 static volatile uint32_t *uart;
 
-static void
-putc_(char c)
+static void putc_(char c)
 {
 	if (uart == NULL) {
 		return;
@@ -144,16 +137,14 @@ putc_(char c)
 	uart[0] = (uint32_t)(uint8_t)c;
 }
 
-static void
-puts_(const char *s)
+static void puts_(const char *s)
 {
 	while (*s) {
 		putc_(*s++);
 	}
 }
 
-static void
-puthex(uint64_t v)
+static void puthex(uint64_t v)
 {
 	puts_("0x");
 	for (int i = 60; i >= 0; i -= 4) {
@@ -161,8 +152,7 @@ puthex(uint64_t v)
 	}
 }
 
-static void
-say(const char *what, uint64_t value)
+static void say(const char *what, uint64_t value)
 {
 	puts_("OpenDuet: ");
 	puts_(what);
@@ -174,8 +164,7 @@ say(const char *what, uint64_t value)
 /* --- the screen: stripes for where it stands --------------------------------------------------------------- */
 static int screen_ready;
 
-static void
-stripe(unsigned n, uint32_t rgb)
+static void stripe(unsigned n, uint32_t rgb)
 {
 	struct duet_config *c = &duet_config;
 
@@ -190,8 +179,7 @@ stripe(unsigned n, uint32_t rgb)
 	}
 }
 
-static void
-fail(const char *why, uint64_t value)
+static void fail(const char *why, uint64_t value)
 {
 	say(why, value);
 	for (unsigned n = 0; n < 8; n++) {
@@ -202,8 +190,7 @@ fail(const char *why, uint64_t value)
 	}
 }
 
-void
-duet_fault(uint64_t vector, uint64_t esr, uint64_t elr, uint64_t far)
+void duet_fault(uint64_t vector, uint64_t esr, uint64_t elr, uint64_t far)
 {
 	say("fault, vector", vector);
 	say("  ESR", esr);
@@ -218,14 +205,12 @@ duet_fault(uint64_t vector, uint64_t esr, uint64_t elr, uint64_t far)
 #define FDT_NOP         4
 #define FDT_END         9
 
-static uint32_t
-be32(const uint8_t *p)
+static uint32_t be32(const uint8_t *p)
 {
 	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
 }
 
-static uint64_t
-cells(const uint8_t *p, uint32_t n)
+static uint64_t cells(const uint8_t *p, uint32_t n)
 {
 	uint64_t v = 0;
 
@@ -244,8 +229,7 @@ static struct range ram[MAX_RANGES], reserved[MAX_RANGES];
 static unsigned ram_count, reserved_count;
 static int psci_hvc;
 
-static void
-add_range(struct range *list, unsigned *count, uint64_t base, uint64_t size)
+static void add_range(struct range *list, unsigned *count, uint64_t base, uint64_t size)
 {
 	if (size == 0 || *count >= MAX_RANGES) {
 		return;
@@ -255,8 +239,7 @@ add_range(struct range *list, unsigned *count, uint64_t base, uint64_t size)
 	(*count)++;
 }
 
-static void
-read_tree(const uint8_t *dtb)
+static void read_tree(const uint8_t *dtb)
 {
 	uint32_t off_struct = be32(dtb + 8), off_strings = be32(dtb + 12), off_rsv = be32(dtb + 16);
 	const uint8_t *p = dtb + off_struct, *strings = dtb + off_strings;
@@ -344,8 +327,7 @@ read_tree(const uint8_t *dtb)
 static struct range usable[MAX_RANGES * 2];
 static unsigned usable_count;
 
-static void
-subtract(uint64_t base, uint64_t end)
+static void subtract(uint64_t base, uint64_t end)
 {
 	base &= ~(PAGE - 1);
 	end = (end + PAGE - 1) & ~(PAGE - 1);
@@ -368,8 +350,7 @@ subtract(uint64_t base, uint64_t end)
 	}
 }
 
-static int
-is_usable(uint64_t base, uint64_t end)
+static int is_usable(uint64_t base, uint64_t end)
 {
 	for (unsigned i = 0; i < usable_count; i++) {
 		if (base >= usable[i].base && end <= usable[i].end) {
@@ -379,8 +360,7 @@ is_usable(uint64_t base, uint64_t end)
 	return 0;
 }
 
-static int
-touches_ram(uint64_t base, uint64_t end)
+static int touches_ram(uint64_t base, uint64_t end)
 {
 	for (unsigned i = 0; i < ram_count; i++) {
 		if (base < ram[i].end && end > ram[i].base) {
@@ -390,8 +370,7 @@ touches_ram(uint64_t base, uint64_t end)
 	return 0;
 }
 
-static int
-in_fb(uint64_t base, uint64_t end)
+static int in_fb(uint64_t base, uint64_t end)
 {
 	struct duet_config *c = &duet_config;
 	uint64_t lo = c->fb_base & ~(PAGE - 1);
@@ -412,8 +391,7 @@ in_fb(uint64_t base, uint64_t end)
 static uint64_t tables[MAX_TABLES][512] __attribute__((aligned(4096)));
 static unsigned tables_used;
 
-static uint64_t *
-new_table(void)
+static uint64_t *new_table(void)
 {
 	if (tables_used >= MAX_TABLES) {
 		fail("out of page tables", tables_used);
@@ -421,8 +399,7 @@ new_table(void)
 	return tables[tables_used++];   /* (in the bss: zeros) */
 }
 
-static uint64_t
-page_attrs(uint64_t base, uint64_t end)
+static uint64_t page_attrs(uint64_t base, uint64_t end)
 {
 	if (is_usable(base, end)) {
 		return ATTR_WB | PTE_ISH | PTE_AF;
@@ -436,8 +413,7 @@ page_attrs(uint64_t base, uint64_t end)
 	return 0;                       /* reserved RAM: not mapped at all */
 }
 
-static void
-map_all(void)
+static void map_all(void)
 {
 	uint64_t *l1 = new_table();
 
@@ -497,8 +473,7 @@ static efi_memory_descriptor map[MAX_DESCRIPTORS];
 static unsigned map_count;
 static uint64_t map_key = 1;
 
-static void
-map_insert(uint64_t base, uint64_t pages, uint32_t type)
+static void map_insert(uint64_t base, uint64_t pages, uint32_t type)
 {
 	unsigned i = map_count;
 
@@ -520,8 +495,7 @@ map_insert(uint64_t base, uint64_t pages, uint32_t type)
 }
 
 /* [base, base + pages) out of the free memory it lies in, given TYPE; 0 if it is not all free */
-static int
-map_take(uint64_t base, uint64_t pages, uint32_t type)
+static int map_take(uint64_t base, uint64_t pages, uint32_t type)
 {
 	uint64_t end = base + pages * PAGE;
 
@@ -549,8 +523,7 @@ map_take(uint64_t base, uint64_t pages, uint32_t type)
 }
 
 /* the free memory there is, as the map's conventional memory, and what is in use carved from it */
-static void
-map_build(const uint8_t *dtb, uint8_t *base, uint64_t image_bytes)
+static void map_build(const uint8_t *dtb, uint8_t *base, uint64_t image_bytes)
 {
 	for (unsigned i = 0; i < usable_count; i++) {
 		map_insert(usable[i].base, (usable[i].end - usable[i].base) / PAGE, EfiConventionalMemory);
@@ -562,8 +535,7 @@ map_build(const uint8_t *dtb, uint8_t *base, uint64_t image_bytes)
 }
 
 /* --- the boot services ---------------------------------------------------------------------------------------- */
-static efi_status
-bs_allocate_pages(int how, int type, uint64_t pages, uint64_t *memory)
+static efi_status bs_allocate_pages(int how, int type, uint64_t pages, uint64_t *memory)
 {
 	if (memory == NULL || pages == 0) {
 		return EFI_INVALID_PARAMETER;
@@ -597,16 +569,15 @@ bs_allocate_pages(int how, int type, uint64_t pages, uint64_t *memory)
 	return EFI_OUT_OF_RESOURCES;
 }
 
-static efi_status
-bs_free_pages(uint64_t memory, uint64_t pages)
+static efi_status bs_free_pages(uint64_t memory, uint64_t pages)
 {
 	(void)memory;
 	(void)pages;
 	return EFI_SUCCESS;             /* (kept: the map stays as the loader last read it) */
 }
 
-static efi_status
-bs_get_memory_map(uint64_t *size, efi_memory_descriptor *out, uint64_t *key, uint64_t *desc_size, uint32_t *version)
+static efi_status bs_get_memory_map(uint64_t *size, efi_memory_descriptor *out, uint64_t *key, uint64_t *desc_size,
+    uint32_t *version)
 {
 	uint64_t need = map_count * sizeof(efi_memory_descriptor);
 
@@ -631,8 +602,7 @@ bs_get_memory_map(uint64_t *size, efi_memory_descriptor *out, uint64_t *key, uin
 	return EFI_SUCCESS;
 }
 
-static efi_status
-bs_allocate_pool(int type, uint64_t size, void **buffer)
+static efi_status bs_allocate_pool(int type, uint64_t size, void **buffer)
 {
 	uint64_t at;
 
@@ -647,8 +617,7 @@ bs_allocate_pool(int type, uint64_t size, void **buffer)
 	return EFI_SUCCESS;
 }
 
-static efi_status
-bs_free_pool(void *buffer)
+static efi_status bs_free_pool(void *buffer)
 {
 	(void)buffer;
 	return EFI_SUCCESS;
@@ -658,8 +627,8 @@ bs_free_pool(void *buffer)
 static uint8_t events[64];
 static unsigned events_used;
 
-static efi_status
-bs_create_event_ex(uint32_t type, uint64_t tpl, void *fn, const void *ctx, const efi_guid *group, efi_event *event)
+static efi_status bs_create_event_ex(uint32_t type, uint64_t tpl, void *fn, const void *ctx, const efi_guid *group,
+    efi_event *event)
 {
 	(void)type;
 	(void)tpl;
@@ -674,14 +643,12 @@ bs_create_event_ex(uint32_t type, uint64_t tpl, void *fn, const void *ctx, const
 	return EFI_SUCCESS;
 }
 
-static efi_status
-bs_create_event(uint32_t type, uint64_t tpl, void *fn, void *ctx, efi_event *event)
+static efi_status bs_create_event(uint32_t type, uint64_t tpl, void *fn, void *ctx, efi_event *event)
 {
 	return bs_create_event_ex(type, tpl, fn, ctx, NULL, event);
 }
 
-static efi_status
-bs_signal_event(efi_event event)
+static efi_status bs_signal_event(efi_event event)
 {
 	if (event) {
 		*(uint8_t *)event = 1;
@@ -689,8 +656,7 @@ bs_signal_event(efi_event event)
 	return EFI_SUCCESS;
 }
 
-static efi_status
-bs_check_event(efi_event event)
+static efi_status bs_check_event(efi_event event)
 {
 	if (event && *(uint8_t *)event) {
 		*(uint8_t *)event = 0;
@@ -699,15 +665,13 @@ bs_check_event(efi_event event)
 	return EFI_NOT_READY;
 }
 
-static efi_status
-bs_close_event(efi_event event)
+static efi_status bs_close_event(efi_event event)
 {
 	(void)event;
 	return EFI_SUCCESS;
 }
 
-static efi_status
-bs_set_timer(efi_event event, int type, uint64_t time)
+static efi_status bs_set_timer(efi_event event, int type, uint64_t time)
 {
 	(void)event;
 	(void)type;
@@ -715,8 +679,7 @@ bs_set_timer(efi_event event, int type, uint64_t time)
 	return EFI_UNSUPPORTED;
 }
 
-static efi_status
-bs_wait_for_event(uint64_t n, efi_event *list, uint64_t *index)
+static efi_status bs_wait_for_event(uint64_t n, efi_event *list, uint64_t *index)
 {
 	(void)n;
 	(void)list;
@@ -724,8 +687,7 @@ bs_wait_for_event(uint64_t n, efi_event *list, uint64_t *index)
 	return EFI_UNSUPPORTED;
 }
 
-static efi_status
-bs_stall(uint64_t us)
+static efi_status bs_stall(uint64_t us)
 {
 	uint64_t freq = READ_SYSREG(CNTFRQ_EL0), start = READ_SYSREG(CNTVCT_EL0);
 	uint64_t ticks = freq / 1000000 * us + (freq % 1000000) * us / 1000000;
@@ -735,8 +697,7 @@ bs_stall(uint64_t us)
 	return EFI_SUCCESS;
 }
 
-static efi_status
-bs_set_watchdog_timer(uint64_t timeout, uint64_t code, uint64_t size, char16 *data)
+static efi_status bs_set_watchdog_timer(uint64_t timeout, uint64_t code, uint64_t size, char16 *data)
 {
 	(void)timeout;
 	(void)code;
@@ -745,8 +706,7 @@ bs_set_watchdog_timer(uint64_t timeout, uint64_t code, uint64_t size, char16 *da
 	return EFI_SUCCESS;             /* (there is no watchdog of UEFI's here to stop) */
 }
 
-static efi_status
-bs_get_next_monotonic_count(uint64_t *count)
+static efi_status bs_get_next_monotonic_count(uint64_t *count)
 {
 	static uint64_t n;
 
@@ -757,8 +717,7 @@ bs_get_next_monotonic_count(uint64_t *count)
 	return EFI_SUCCESS;
 }
 
-static efi_status
-bs_calculate_crc32(const void *data, uint64_t size, uint32_t *crc)
+static efi_status bs_calculate_crc32(const void *data, uint64_t size, uint32_t *crc)
 {
 	const uint8_t *p = data;
 	uint32_t c = 0xffffffffu;
@@ -776,27 +735,23 @@ bs_calculate_crc32(const void *data, uint64_t size, uint32_t *crc)
 	return EFI_SUCCESS;
 }
 
-static void
-bs_copy_mem(void *to, const void *from, uint64_t n)
+static void bs_copy_mem(void *to, const void *from, uint64_t n)
 {
 	memmove(to, from, n);
 }
 
-static void
-bs_set_mem(void *to, uint64_t n, uint8_t value)
+static void bs_set_mem(void *to, uint64_t n, uint8_t value)
 {
 	memset(to, value, n);
 }
 
-static uint64_t
-bs_raise_tpl(uint64_t tpl)
+static uint64_t bs_raise_tpl(uint64_t tpl)
 {
 	(void)tpl;
 	return 4;
 }
 
-static void
-bs_restore_tpl(uint64_t tpl)
+static void bs_restore_tpl(uint64_t tpl)
 {
 	(void)tpl;
 }
@@ -818,24 +773,21 @@ NOT_HERE(bs_close_protocol, efi_handle h, const efi_guid *g, efi_handle a, efi_h
 NOT_HERE(bs_open_protocol_information, efi_handle h, const efi_guid *g, void **e, uint64_t *n)
 NOT_HERE(bs_protocols_per_handle, efi_handle h, efi_guid ***g, uint64_t *n)
 
-static efi_status
-bs_install_configuration_table(const efi_guid *guid, void *table)
+static efi_status bs_install_configuration_table(const efi_guid *guid, void *table)
 {
 	(void)guid;
 	(void)table;
 	return EFI_SUCCESS;
 }
 
-static efi_status
-bs_exit_boot_services(efi_handle image, uint64_t key)
+static efi_status bs_exit_boot_services(efi_handle image, uint64_t key)
 {
 	(void)image;
 	(void)key;
 	return EFI_SUCCESS;
 }
 
-static efi_status
-bs_locate_handle(int type, const efi_guid *guid, void *key, uint64_t *size, efi_handle *buffer)
+static efi_status bs_locate_handle(int type, const efi_guid *guid, void *key, uint64_t *size, efi_handle *buffer)
 {
 	(void)type;
 	(void)guid;
@@ -847,8 +799,8 @@ bs_locate_handle(int type, const efi_guid *guid, void *key, uint64_t *size, efi_
 	return EFI_NOT_FOUND;
 }
 
-static efi_status
-bs_locate_handle_buffer(int type, const efi_guid *guid, void *key, uint64_t *count, efi_handle **buffer)
+static efi_status bs_locate_handle_buffer(int type, const efi_guid *guid, void *key, uint64_t *count,
+    efi_handle **buffer)
 {
 	(void)type;
 	(void)guid;
@@ -870,14 +822,12 @@ static efi_loaded_image loaded_image;
 static uint8_t image_handle;            /* the loader's handle: its address */
 static const efi_guid gop_guid = EFI_GOP_GUID, loaded_image_guid = EFI_LOADED_IMAGE_GUID;
 
-static int
-guid_is(const efi_guid *a, const efi_guid *b)
+static int guid_is(const efi_guid *a, const efi_guid *b)
 {
 	return a && bytes_same(a, b, sizeof(*a));
 }
 
-static efi_status
-bs_locate_protocol(const efi_guid *guid, void *registration, void **iface)
+static efi_status bs_locate_protocol(const efi_guid *guid, void *registration, void **iface)
 {
 	(void)registration;
 	if (iface == NULL) {
@@ -891,8 +841,7 @@ bs_locate_protocol(const efi_guid *guid, void *registration, void **iface)
 	return EFI_NOT_FOUND;
 }
 
-static efi_status
-bs_handle_protocol(efi_handle handle, const efi_guid *guid, void **iface)
+static efi_status bs_handle_protocol(efi_handle handle, const efi_guid *guid, void **iface)
 {
 	if (iface == NULL) {
 		return EFI_INVALID_PARAMETER;
@@ -905,9 +854,8 @@ bs_handle_protocol(efi_handle handle, const efi_guid *guid, void **iface)
 	return EFI_UNSUPPORTED;
 }
 
-static efi_status
-bs_open_protocol(efi_handle handle, const efi_guid *guid, void **iface, efi_handle agent, efi_handle controller,
-    uint32_t attributes)
+static efi_status bs_open_protocol(efi_handle handle, const efi_guid *guid, void **iface, efi_handle agent,
+    efi_handle controller, uint32_t attributes)
 {
 	(void)agent;
 	(void)controller;
@@ -915,23 +863,20 @@ bs_open_protocol(efi_handle handle, const efi_guid *guid, void **iface, efi_hand
 	return bs_handle_protocol(handle, guid, iface);
 }
 
-static efi_status
-bs_install_multiple(efi_handle *h, ...)
+static efi_status bs_install_multiple(efi_handle *h, ...)
 {
 	(void)h;
 	return EFI_UNSUPPORTED;
 }
 
-static efi_status
-bs_uninstall_multiple(efi_handle h, ...)
+static efi_status bs_uninstall_multiple(efi_handle h, ...)
 {
 	(void)h;
 	return EFI_UNSUPPORTED;
 }
 
 /* --- the screen as GOP ---------------------------------------------------------------------------------------- */
-static efi_status
-gop_query_mode(efi_gop *self, uint32_t mode, uint64_t *size, efi_gop_mode_info **info)
+static efi_status gop_query_mode(efi_gop *self, uint32_t mode, uint64_t *size, efi_gop_mode_info **info)
 {
 	(void)self;
 	if (mode != 0 || size == NULL || info == NULL) {
@@ -942,16 +887,14 @@ gop_query_mode(efi_gop *self, uint32_t mode, uint64_t *size, efi_gop_mode_info *
 	return EFI_SUCCESS;
 }
 
-static efi_status
-gop_set_mode(efi_gop *self, uint32_t mode)
+static efi_status gop_set_mode(efi_gop *self, uint32_t mode)
 {
 	(void)self;
 	return mode == 0 ? EFI_SUCCESS : EFI_UNSUPPORTED;
 }
 
-static efi_status
-gop_blt(efi_gop *self, void *buffer, uint32_t op, uint64_t sx, uint64_t sy, uint64_t dx, uint64_t dy, uint64_t w,
-    uint64_t h, uint64_t delta)
+static efi_status gop_blt(efi_gop *self, void *buffer, uint32_t op, uint64_t sx, uint64_t sy, uint64_t dx,
+    uint64_t dy, uint64_t w, uint64_t h, uint64_t delta)
 {
 	(void)self;
 	(void)buffer;
@@ -972,8 +915,7 @@ static struct {
 	uint8_t cursor_visible;
 } text_mode = { 1, 0, 7, 0, 0, 0 };
 
-static efi_status
-con_output_string(efi_simple_text_output *self, const char16 *s)
+static efi_status con_output_string(efi_simple_text_output *self, const char16 *s)
 {
 	(void)self;
 	while (s && *s) {
@@ -983,24 +925,21 @@ con_output_string(efi_simple_text_output *self, const char16 *s)
 	return EFI_SUCCESS;
 }
 
-static efi_status
-con_reset(efi_simple_text_output *self, int extended)
+static efi_status con_reset(efi_simple_text_output *self, int extended)
 {
 	(void)self;
 	(void)extended;
 	return EFI_SUCCESS;
 }
 
-static efi_status
-con_test_string(efi_simple_text_output *self, const char16 *s)
+static efi_status con_test_string(efi_simple_text_output *self, const char16 *s)
 {
 	(void)self;
 	(void)s;
 	return EFI_SUCCESS;
 }
 
-static efi_status
-con_query_mode(efi_simple_text_output *self, uint64_t mode, uint64_t *columns, uint64_t *rows)
+static efi_status con_query_mode(efi_simple_text_output *self, uint64_t mode, uint64_t *columns, uint64_t *rows)
 {
 	(void)self;
 	if (mode != 0) {
@@ -1015,30 +954,26 @@ con_query_mode(efi_simple_text_output *self, uint64_t mode, uint64_t *columns, u
 	return EFI_SUCCESS;
 }
 
-static efi_status
-con_set_mode(efi_simple_text_output *self, uint64_t mode)
+static efi_status con_set_mode(efi_simple_text_output *self, uint64_t mode)
 {
 	(void)self;
 	return mode == 0 ? EFI_SUCCESS : EFI_UNSUPPORTED;
 }
 
-static efi_status
-con_set_attribute(efi_simple_text_output *self, uint64_t attribute)
+static efi_status con_set_attribute(efi_simple_text_output *self, uint64_t attribute)
 {
 	(void)self;
 	text_mode.attribute = (int32_t)attribute;
 	return EFI_SUCCESS;
 }
 
-static efi_status
-con_clear_screen(efi_simple_text_output *self)
+static efi_status con_clear_screen(efi_simple_text_output *self)
 {
 	(void)self;
 	return EFI_SUCCESS;
 }
 
-static efi_status
-con_set_cursor_position(efi_simple_text_output *self, uint64_t column, uint64_t row)
+static efi_status con_set_cursor_position(efi_simple_text_output *self, uint64_t column, uint64_t row)
 {
 	(void)self;
 	text_mode.cursor_column = (int32_t)column;
@@ -1046,24 +981,21 @@ con_set_cursor_position(efi_simple_text_output *self, uint64_t column, uint64_t 
 	return EFI_SUCCESS;
 }
 
-static efi_status
-con_enable_cursor(efi_simple_text_output *self, int visible)
+static efi_status con_enable_cursor(efi_simple_text_output *self, int visible)
 {
 	(void)self;
 	text_mode.cursor_visible = (uint8_t)visible;
 	return EFI_SUCCESS;
 }
 
-static efi_status
-conin_reset(efi_simple_text_input *self, int extended)
+static efi_status conin_reset(efi_simple_text_input *self, int extended)
 {
 	(void)self;
 	(void)extended;
 	return EFI_SUCCESS;
 }
 
-static efi_status
-conin_read_key_stroke(efi_simple_text_input *self, efi_input_key *key)
+static efi_status conin_read_key_stroke(efi_simple_text_input *self, efi_input_key *key)
 {
 	(void)self;
 	(void)key;
@@ -1071,8 +1003,7 @@ conin_read_key_stroke(efi_simple_text_input *self, efi_input_key *key)
 }
 
 /* --- the runtime services: reset, through PSCI --------------------------------------------------------------- */
-static void
-rt_reset_system(int type, efi_status status, uint64_t size, const void *data)
+static void rt_reset_system(int type, efi_status status, uint64_t size, const void *data)
 {
 	(void)status;
 	(void)size;
@@ -1103,8 +1034,8 @@ NOT_HERE(rt_update_capsule, void **c, uint64_t n, uint64_t s)
 NOT_HERE(rt_query_capsule_capabilities, void **c, uint64_t n, uint64_t *m, int *r)
 NOT_HERE(rt_query_variable_info, uint32_t a, uint64_t *m, uint64_t *r, uint64_t *s)
 
-static efi_status
-rt_get_variable(const char16 *name, const efi_guid *guid, uint32_t *attributes, uint64_t *size, void *data)
+static efi_status rt_get_variable(const char16 *name, const efi_guid *guid, uint32_t *attributes, uint64_t *size,
+    void *data)
 {
 	(void)name;
 	(void)guid;
@@ -1123,8 +1054,7 @@ static efi_simple_text_input con_in;
 static efi_configuration_table config_tables[1];
 static const char16 vendor[] = u"OpenDuet (HakiOS OpenCore)";
 
-static void
-tables_build(const uint8_t *dtb)
+static void tables_build(const uint8_t *dtb)
 {
 	static const efi_guid dtb_guid = EFI_DTB_TABLE_GUID;
 
@@ -1252,8 +1182,7 @@ tables_build(const uint8_t *dtb)
 /* --- the payload, and the program in it ------------------------------------------------------------------------ */
 #define PAYLOAD_MAGIC   0x50554e58u     /* "XNUP" */
 
-static const uint8_t *
-payload_entry(const uint8_t *payload, const char *name, uint32_t *size)
+static const uint8_t *payload_entry(const uint8_t *payload, const char *name, uint32_t *size)
 {
 	uint32_t total = *(const uint32_t *)(payload + 4);
 	uint64_t at = 8, end = 8 + (uint64_t)total;
@@ -1274,27 +1203,23 @@ payload_entry(const uint8_t *payload, const char *name, uint32_t *size)
 	return NULL;
 }
 
-static uint16_t
-le16(const uint8_t *p)
+static uint16_t le16(const uint8_t *p)
 {
 	return (uint16_t)(p[0] | p[1] << 8);
 }
 
-static uint32_t
-le32(const uint8_t *p)
+static uint32_t le32(const uint8_t *p)
 {
 	return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
-static uint64_t
-le64(const uint8_t *p)
+static uint64_t le64(const uint8_t *p)
 {
 	return le32(p) | (uint64_t)le32(p + 4) << 32;
 }
 
 /* a PE32+ program for arm64 laid out in memory and relocated there; its entry, or 0 */
-static uint64_t
-load_pe(const uint8_t *file, uint32_t size)
+static uint64_t load_pe(const uint8_t *file, uint32_t size)
 {
 	if (size < 0x40 || file[0] != 'M' || file[1] != 'Z') {
 		fail("loader.efi: not a PE file", size);
@@ -1362,8 +1287,7 @@ load_pe(const uint8_t *file, uint32_t size)
 }
 
 /* --- the start ------------------------------------------------------------------------------------------------- */
-void
-duet_main(const uint8_t *dtb, uint8_t *base)
+void duet_main(const uint8_t *dtb, uint8_t *base)
 {
 	struct duet_config *c = &duet_config;
 	uint64_t image_bytes = (uint64_t)(_image_end - _head);

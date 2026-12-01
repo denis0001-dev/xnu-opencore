@@ -40,8 +40,7 @@ static int64_t started_us, last_us;
 static unsigned steps_done, steps_total = 1;
 
 /* --- small helpers --------------------------------------------------------------------- */
-static long
-read_file(const char *path, char *out, long size)
+static long read_file(const char *path, char *out, long size)
 {
 	long fd = syscall6(SYS_open_, (long)path, O_RDONLY_, 0, 0, 0, 0), got = 0;
 
@@ -60,14 +59,12 @@ read_file(const char *path, char *out, long size)
 	return got;
 }
 
-static void
-say_n(uint64_t n)
+static void say_n(uint64_t n)
 {
 	say_number(n);
 }
 
-static void
-at(unsigned row, unsigned column)
+static void at(unsigned row, unsigned column)
 {
 	char line[32];
 	size_t n = 0;
@@ -81,8 +78,7 @@ at(unsigned row, unsigned column)
 	say(line);
 }
 
-static void
-color(unsigned code)
+static void color(unsigned code)
 {
 	char line[16];
 	size_t n = append(line, 0, sizeof(line), "\033[");
@@ -93,8 +89,7 @@ color(unsigned code)
 	say(line);
 }
 
-static void
-spaces(unsigned n)
+static void spaces(unsigned n)
 {
 	while (n--) {
 		say(" ");
@@ -103,8 +98,7 @@ spaces(unsigned n)
 
 /* --- the progress bar ------------------------------------------------------------------ */
 /* a thin bar across the middle third of the screen, as a Mac's at its start: white as it fills */
-static void
-progress(void)
+static void progress(void)
 {
 	if (!bar_row) {
 		return;
@@ -125,8 +119,7 @@ progress(void)
 	say("\0338");
 }
 
-static void
-advance(void)
+static void advance(void)
 {
 	if (steps_done < steps_total) {
 		steps_done++;
@@ -135,8 +128,7 @@ advance(void)
 }
 
 /* --- OpenCore's log ------------------------------------------------------------------------ */
-static void
-two_parts(char *line, size_t *n, size_t size, int64_t us)
+static void two_parts(char *line, size_t *n, size_t size, int64_t us)
 {
 	uint64_t ms = us > 0 ? (uint64_t)us / 1000 : 0;
 	uint64_t s = ms / 1000 % 100, rest = ms % 1000;
@@ -153,8 +145,7 @@ two_parts(char *line, size_t *n, size_t size, int64_t us)
 }
 
 /* "SS:mmm SS:mmm OC: TEXT", said in one write */
-static void
-oc_log(const char *text, const char *more)
+static void oc_log(const char *text, const char *more)
 {
 	char line[320];
 	size_t n = 0;
@@ -182,8 +173,7 @@ static unsigned show_picker = 1, timeout = 5, auxiliary = 1;
 static char version[32] = "0.0.0";
 static char board_name[96];
 
-static void
-read_settings(void)
+static void read_settings(void)
 {
 	char text[128];
 	char *w[WORDS + 1];
@@ -215,8 +205,7 @@ read_settings(void)
  * OpenCore's builtin menu: its title, the entries numbered with the default marked *, and "Choose the OS". Drawn
  * whole every second, so that a line the kernel writes meanwhile is gone at the next, and the timeout's count is new.
  */
-static void
-menu_lines(unsigned count, int left, void (*line)(unsigned, const char *))
+static void menu_lines(unsigned count, int left, void (*line)(unsigned, const char *))
 {
 	char text[128];
 	size_t n;
@@ -244,23 +233,20 @@ menu_lines(unsigned count, int left, void (*line)(unsigned, const char *))
 	line(3 + count, text);
 }
 
-static void
-console_line(unsigned row, const char *text)
+static void console_line(unsigned row, const char *text)
 {
 	at(row + 1, 1);
 	say(text);
 }
 
-static void
-draw_menu(unsigned count, int left)
+static void draw_menu(unsigned count, int left)
 {
 	say("\033[H\033[2J");
 	menu_lines(count, left, console_line);
 }
 
 /* waits up to a second for a line on the console; the entry it names (1-based), 0 for Enter alone, -1 for none */
-static int
-typed_entry(int64_t us)
+static int typed_entry(int64_t us)
 {
 	struct { int32_t fd; int16_t events, revents; } watched = { console, 1, 0 };
 	char text[64];
@@ -289,8 +275,7 @@ typed_entry(int64_t us)
 }
 
 /* OpenCore's builtin picker: the entries, the default first; the one chosen comes back */
-static unsigned
-picker(void)
+static unsigned picker(void)
 {
 	unsigned count = auxiliary ? 4 : 2, chosen = BOOT_HAKIOS;
 
@@ -316,8 +301,7 @@ picker(void)
 /* --- the start ------------------------------------------------------------------------- */
 static char script[4096];
 
-static unsigned
-count_commands(char *text)
+static unsigned count_commands(char *text)
 {
 	unsigned n = 0;
 
@@ -338,8 +322,7 @@ count_commands(char *text)
 	return n;
 }
 
-static void
-run_script(char *text)
+static void run_script(char *text)
 {
 	char line[256];
 
@@ -374,8 +357,7 @@ run_script(char *text)
 
 void start_with_stack(long *stack);
 
-void
-start_with_stack(long *stack)
+void start_with_stack(long *stack)
 {
 	char text[256];
 	long fd = syscall6(SYS_open, (long)"/dev/console", O_RDWR | O_NOCTTY, 0, 0, 0, 0);
