@@ -81,13 +81,14 @@ def shell(device: Device, efi: Path, ask, via: str, secs: int, given: list[str] 
         say('Nothing was started.')
         return 0
     batches = [given] if given else None
+    leaving = False
     if batches is None:
         say(f'\nThe {name}\'s shell, from here. Type its commands (help lists them); an empty line sends them, '
             '"exit" leaves.')
     while True:
+        if leaving or (batches is not None and not batches):
+            return 0
         if batches is not None:
-            if not batches:
-                return 0
             commands = batches.pop(0)
         else:
             commands = []
@@ -97,13 +98,14 @@ def shell(device: Device, efi: Path, ask, via: str, secs: int, given: list[str] 
                 except EOFError:
                     line = 'exit'
                 if line in ('exit', 'quit'):
-                    if commands:
-                        break
-                    return 0
+                    leaving = True              # (what was typed before it is still sent, then the shell ends)
+                    break
                 if not line:
                     break
                 commands.append(line)
             if not commands:
+                if leaving:
+                    return 0
                 continue
         say(f'  sending {len(commands)} command(s) to the {name}')
         output = commands_output(remote(device, efi, commands, via, secs))
