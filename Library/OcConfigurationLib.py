@@ -351,6 +351,11 @@ def check_config(config: dict) -> tuple[list[str], list[str]]:
         warnings.append('UEFI > Output: no width and height; OpenDuet gives the loader no screen (GOP)')
     if output['Stride'] and output['Stride'] < output['Width']:
         errors.append('UEFI > Output > Stride: fewer pixels a line than Width')
+    if any(not 0 <= output[k] <= 16384 for k in ('Width', 'Height', 'Stride')):
+        errors.append('UEFI > Output: Width, Height and Stride are pixels, 0 to 16384')
+    fb_base = config['Booter']['Loader']['FramebufferBase']
+    if fb_base < 0 or fb_base % 4096:
+        errors.append(f'Booter > Loader > FramebufferBase: {fb_base:#x}; a framebuffer starts on a 4 KiB page')
     if not config['Booter']['Loader']['FramebufferBase']:
         warnings.append('Booter > Loader > FramebufferBase: unknown; the loader may take the phone for another board')
     if not startup_scripts(config):
