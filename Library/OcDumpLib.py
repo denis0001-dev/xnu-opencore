@@ -23,6 +23,7 @@ import hashlib
 import io
 import json
 import re
+import shlex
 import tarfile
 from pathlib import Path
 
@@ -233,17 +234,46 @@ class Dump:
                 self.say(f'  stock LK: {name} ({len(blob) >> 10} KiB)')
 
     def firmware(self):
+        """The firmware folders' files, streamed as a tar over adb a hundred files at a time (one adb pull each was
+        minutes for a thousand); a file the tar did not bring is pulled on its own."""
         count = total = 0
         for directory in FIRMWARE_DIRS:
             listing = self.device.shell(f'find {directory} -type f -size -{FILE_LIMIT // 1024}k 2>/dev/null', 120)
-            for remote in [line.strip() for line in listing.splitlines() if line.startswith('/')]:
-                local = self.out / 'firmware' / remote.lstrip('/')
-                if self.device.pull(remote, local):
-                    data = local.read_bytes()
+            remotes = [line.strip() for line in listing.splitlines() if line.startswith('/')]
+            for at in range(0, len(remotes), 100):
+                batch = remotes[at:at + 100]
+                got = self.firmware_tar(batch)
+                for remote in batch:
+                    local = self.out / 'firmware' / remote.lstrip('/')
+                    if remote not in got and not self.device.pull(remote, local):
+                        continue
+                    data = got.get(remote) or local.read_bytes()
                     self.files[str(local.relative_to(self.out))] = hashlib.sha256(data).hexdigest()
                     count += 1
                     total += len(data)
         self.say(f'  firmware: {count} files, {total >> 20} MiB')
+
+    def firmware_tar(self, remotes: list[str]) -> dict[str, bytes]:
+        """REMOTES (absolute paths) read in one tar over adb and written under DUMP/firmware: {remote: its bytes}.
+        Only regular files that were asked for are taken from the tar."""
+        wanted = {r.lstrip('/'): r for r in remotes}
+        blob = self.device.raw(['exec-out', 'tar -cf - -C / ' + ' '.join(shlex.quote(n) for n in wanted) +
+                                ' 2>/dev/null'], 600)
+        got = {}
+        try:
+            with tarfile.open(fileobj=io.BytesIO(blob)) as archive:
+                for member in archive.getmembers():
+                    name = member.name.lstrip('./')
+                    if not member.isfile() or name not in wanted:
+                        continue
+                    data = archive.extractfile(member).read()
+                    local = self.out / 'firmware' / name
+                    local.parent.mkdir(parents=True, exist_ok=True)
+                    local.write_bytes(data)
+                    got[wanted[name]] = data
+        except (tarfile.TarError, OSError, EOFError):
+            pass                                    # (what came is kept; the rest is pulled one by one)
+        return got
 
     # --- all of it ---------------------------------------------------------------------------
     def run(self, root: bool = False, firmware: bool = True) -> Path:
