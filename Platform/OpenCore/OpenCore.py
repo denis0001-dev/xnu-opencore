@@ -383,7 +383,7 @@ def main(argv=None, device: Device | None = None, ask=input) -> int:
             if a.command == 'exec' and not a.commands:
                 raise Stop('which commands? opencore exec EFI "ls /" "df"')
             return OpenCoreShell.shell(device, need(a.path, 'EFI folder'), ask, a.via, a.secs or 45,
-                                       a.commands if a.command == 'exec' else None)
+                                       a.commands if a.command == 'exec' else None, a.hakios)
         if a.command == 'qemu' and a.duet:
             return OpenCoreShell.qemu_duet(need(a.path, 'EFI folder'), a.until, a.secs or 300)
         if a.command == 'qemu':

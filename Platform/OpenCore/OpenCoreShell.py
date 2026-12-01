@@ -49,12 +49,12 @@ def wait_for_android(device: Device, seconds: int = 420):
     raise Stop('The phone did not come back to Android: hold power 15 s')
 
 
-def remote(device: Device, efi: Path, commands: list[str], via: str, secs: int) -> str:
+def remote(device: Device, efi: Path, commands: list[str], via: str, secs: int, hakios: Path | None = None) -> str:
     """COMMANDS run on the phone, their output back: the RAM disk made with them as its startup commands, booted, and
     the log brought back."""
     config = C.load(efi)
     logs = logs_of(efi)
-    if OcRamDiskLib.make(efi, None, '\n'.join(commands) + '\n', say=say) is None:
+    if OcRamDiskLib.make(efi, hakios, '\n'.join(commands) + '\n', say=say) is None:
         raise Stop('The RAM disk could not be made with the commands (a HakiOS checkout is needed)')
     try:
         if via == 'usb':
@@ -72,10 +72,11 @@ def remote(device: Device, efi: Path, commands: list[str], via: str, secs: int) 
         keep_log(text, logs, 'shell')
         return text
     finally:
-        OcRamDiskLib.make(efi, None, say=lambda text: None)        # (the RAM disk with its own startup again)
+        OcRamDiskLib.make(efi, hakios, say=lambda text: None)      # (the RAM disk with its own startup again)
 
 
-def shell(device: Device, efi: Path, ask, via: str, secs: int, given: list[str] | None = None) -> int:
+def shell(device: Device, efi: Path, ask, via: str, secs: int, given: list[str] | None = None,
+          hakios: Path | None = None) -> int:
     name = C.load(efi)['PlatformInfo']['Phone']['Codename']
     if not yes(ask, f'Each batch of commands restarts the {name} into HakiOS from RAM and brings it back to Android'
                     + (' (the log read with root)' if via == 'logdump' else '') + '. Go on?'):
@@ -109,7 +110,7 @@ def shell(device: Device, efi: Path, ask, via: str, secs: int, given: list[str] 
                     return 0
                 continue
         say(f'  sending {len(commands)} command(s) to the {name}')
-        output = commands_output(remote(device, efi, commands, via, secs))
+        output = commands_output(remote(device, efi, commands, via, secs, hakios))
         say('')
         for line in (output or '(nothing came back: the run ended before the commands)').splitlines():
             say(line)
