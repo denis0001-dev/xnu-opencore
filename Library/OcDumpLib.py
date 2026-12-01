@@ -182,7 +182,10 @@ class Dump:
             if size > 256 << 20:
                 self.note(f'{name} is {size >> 20} MiB: not read')
                 continue
+            self.say(f'  reading {name}' + (f' ({size >> 20} MiB)' if size else '') + ' with root, read only')
             blobs[base] = self.device.su_bytes(f'cat {partitions[name]["block"]}', 600)
+            if size and len(blobs[base]) not in (0, size):
+                self.note(f'{name}: {len(blobs[base])} bytes came back of {size}; read again with a better cable')
         boot = blobs.get('boot', b'')
         if boot[:8] != b'ANDROID!':
             self.note('the boot partition was not read: the device trees for ABL are the live one')
