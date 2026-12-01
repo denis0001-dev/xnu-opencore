@@ -146,10 +146,27 @@ def to_bootloader(device: Device, product: str):
     if state != 'fastboot':
         raise Stop(HELP.get(state, f'the phone is {state}, not in its bootloader'))
     said = device.getvar('product')
-    if said != product:
-        raise Stop(f'This phone says it is "{said}", the EFI is for "{product}": nothing was started')
-    if device.getvar('unlocked') != 'yes':
+    names = [n.strip() for n in product.split(',') if n.strip()]
+    if said not in names:
+        raise Stop(f'This phone says it is "{said}", the EFI is for "{product}": nothing was started. If it is the same '
+                   f'phone under its bootloader\'s own name, add it: Booter > Fastboot > Product "{product},{said}"')
+    unlocked = device.getvar('unlocked').lower()
+    if unlocked in ('no', 'false', '0'):
         raise Stop('The bootloader is locked: fastboot boot needs it unlocked')
+    if not unlocked:
+        say('  the bootloader does not say whether it is unlocked; trying')
+
+
+def fits(device: Device, image: Path):
+    """Stop before sending an image larger than the bootloader takes in one go (fastboot boot does not split it)."""
+    said = device.getvar('max-download-size')
+    try:
+        limit = int(said, 0)
+    except ValueError:
+        return
+    if limit and image.stat().st_size > limit:
+        raise Stop(f'{image.name} is {image.stat().st_size >> 20} MiB; this bootloader takes {limit >> 20} MiB at most. '
+                   'Booter > Fastboot > Avb > PartitionSize 0 makes the image no larger than it needs to be')
 
 
 def fastboot(device: Device, args: list[str], timeout: int = 60, what: str = '') -> str:
@@ -171,6 +188,7 @@ def boot(device: Device, efi: Path, ask, secs: int | None = None) -> int:
         say('Nothing was started.')
         return 0
     to_bootloader(device, product)
+    fits(device, image)
     fastboot(device, ['boot', str(image)], 120, 'fastboot boot')
     say('Sent. The phone runs from RAM: the loader\'s frame, then the kernel\'s log. A reboot brings Android back.')
     if secs:

@@ -166,7 +166,8 @@ How the phone gets to the loader: which phone, which boot image, which loader.
    **Type**: `plist string`\
    **Failsafe**: Empty string (an error: nothing is booted)\
    **Description**: what the phone's fastboot answers to `getvar product`, `ro.product.device` in Android
-   (`redwood`). `opencore boot` starts nothing on a phone that answers another name.
+   (`redwood`). `opencore boot` starts nothing on a phone that answers another name. A bootloader that calls the
+   phone by another name (its platform's, say) is added after a comma: `redwood,taro`.
 
 2. **`HeaderVersion`**\
    **Type**: `plist integer`\
