@@ -84,6 +84,9 @@ then power + volume down), it boots straight away. By hand:
 fastboot boot out/NAME/boot.img
 ```
 
+The image carries the time it was packed, and the phone's clock starts from it: pack it again before a boot days
+later.
+
 On the screen: OpenDuet's stripes at the top (white, blue, green, yellow), the loader's frame, the kernel's log, then OpenCore's boot menu, counting down 5 s to entry 1, the
 `OC:` log, the startup commands with a thin bar at the bottom, and the shell's `#`.
 

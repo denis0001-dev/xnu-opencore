@@ -64,6 +64,7 @@ jobs:
           for v in 0 1 2 3 4; do python -m Platform.OpenCore info v$v.img; done
           python -m Platform.OpenCore info v3.img | grep -q "com.android.build.boot.os_version = 14"
           python -m Platform.OpenCore info v1.img | grep -q "14.0.0, patch 2024-07"
+          python -m Platform.OpenCore info v1.img | grep -q "clock: 20[0-9][0-9]-"
       - name: Start it in QEMU as ABL starts it (no payload, so it stops at its first check)
         run: |
           timeout 60 qemu-system-aarch64 -M virt,gic-version=3 -cpu cortex-a76 -m 2G -kernel OpenDuet.bin -display none -serial file:serial.log -monitor none -no-reboot || true
