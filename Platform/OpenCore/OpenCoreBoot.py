@@ -35,7 +35,7 @@ def _duet_lines(inner: bytes) -> list[str]:
     (_, version, payload_at, base, room, fb, width, height, stride, bpp, uart,
      flags) = OcDuetLib.CONFIG.unpack_from(inner, OcDuetLib.CONFIG_AT)
     lines = [f'OpenDuet config v{version}: payload at +{payload_at:#x} to {base:#x} (room {size_text(room)}), '
-             + (f'screen {width}x{height} stride {stride} at {fb:#x}' if fb else 'screen from the device tree')
+             + (f'screen {width}x{height} stride {stride} at {fb:#x}' if fb else 'no screen given (no GOP: Booter > Loader > FramebufferBase and UEFI > Output)')
              + (f', UART {uart:#x}' if uart else '')]
     if payload_at:
         try:
