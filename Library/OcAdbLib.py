@@ -70,13 +70,15 @@ class Device:
                                   timeout=timeout)
         except subprocess.TimeoutExpired:
             return 124, ''
+        except OSError as error:                 # (the tool gone, or not a program this system runs)
+            return 127, f'{tool}: {error.strerror or error}'
         return done.returncode, done.stdout + done.stderr
 
     def raw(self, args: list[str], timeout: int = 600) -> bytes:
         """adb's output as bytes (exec-out: no line ending conversion)."""
         try:
             done = subprocess.run(self._args('adb', args), capture_output=True, timeout=timeout)
-        except subprocess.TimeoutExpired:
+        except (subprocess.TimeoutExpired, OSError):
             return b''
         return done.stdout if done.returncode == 0 else b''
 
