@@ -238,6 +238,9 @@ def checklist(p: dict, efi: Path | None = None) -> list[tuple[str, str, str]]:
             hard=False)
     add(p['files'].get('stock_dtb'), 'the phone\'s own device trees, from its boot image (ABL needs them)',
         'dump with root (opencore dump --root); without them the live tree is sent, which ABL may refuse', hard=False)
+    if (p['boot'].get('header_version') or 0) >= 3:
+        add(bool(p['boot'].get('avb')), 'the stock boot image\'s AVB footer (a Pixel\'s bootloader reads the OS '
+            'version from it)', 'dump with root, or copy the stock boot.img to DUMP/boot/boot.img', hard=False)
     add(p.get('payload_free') is not False, 'free RAM at 0xF0000000 for the payload (where the loader looks)',
         'the phone reserves it: HakiOS\'s loader must be built with another PAYLOAD_BASE')
     add(p['files']['firmware'] > 0, 'the phone\'s firmware (GPU, Wi-Fi, sound)', 'the dump has none', hard=False)
