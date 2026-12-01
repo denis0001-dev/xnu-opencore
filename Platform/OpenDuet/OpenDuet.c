@@ -666,8 +666,8 @@ static void map_merge(void)
 	map_count = out;
 }
 
-/* [base, base + pages) out of the free memory it lies in, given TYPE; 0 if it is not all free */
-static int map_take(uint64_t base, uint64_t pages, uint32_t type)
+/* [base, base + pages), all inside one descriptor of one of FROM_TYPES (a bit each), given TYPE; 0 if it is not */
+static int map_retype(uint64_t base, uint64_t pages, uint32_t from_types, uint32_t type)
 {
 	uint64_t end = base + pages * PAGE;
 
@@ -681,7 +681,8 @@ static int map_take(uint64_t base, uint64_t pages, uint32_t type)
 	for (unsigned i = 0; i < map_count; i++) {
 		efi_memory_descriptor *d = &map[i];
 		uint64_t d_end = d->physical_start + d->pages * PAGE;
-		if (d->type != EfiConventionalMemory || base < d->physical_start || end > d_end) {
+		uint32_t was = d->type;
+		if (d->type >= 32 || !(from_types & (1u << d->type)) || base < d->physical_start || end > d_end) {
 			continue;
 		}
 		uint64_t before = (base - d->physical_start) / PAGE, after = (d_end - end) / PAGE;
@@ -694,12 +695,18 @@ static int map_take(uint64_t base, uint64_t pages, uint32_t type)
 		} else {
 			map_insert(base, pages, type);
 		}
-		map_insert(end, after, EfiConventionalMemory);
+		map_insert(end, after, was);
 		map_merge();
 		map_key++;
 		return 1;
 	}
 	return 0;
+}
+
+/* [base, base + pages) out of the free memory it lies in, given TYPE; 0 if it is not all free */
+static int map_take(uint64_t base, uint64_t pages, uint32_t type)
+{
+	return map_retype(base, pages, 1u << EfiConventionalMemory, type);
 }
 
 /* the free memory there is, as the map's conventional memory, and what is in use carved from it */
@@ -749,11 +756,19 @@ static efi_status bs_allocate_pages(int how, int type, uint64_t pages, uint64_t 
 	return EFI_OUT_OF_RESOURCES;
 }
 
+/* what AllocatePages and AllocatePool hand out: given back, it is free memory again */
+#define FREEABLE ((1u << EfiLoaderCode) | (1u << EfiLoaderData) | (1u << EfiBootServicesCode) | \
+		  (1u << EfiBootServicesData) | (1u << EfiRuntimeServicesCode) | (1u << EfiRuntimeServicesData))
+
 static efi_status bs_free_pages(uint64_t memory, uint64_t pages)
 {
-	(void)memory;
-	(void)pages;
-	return EFI_SUCCESS;             /* (kept: the map stays as the loader last read it) */
+	struct duet_config *c = &duet_config;
+
+	/* (the payload's place is never given back: the loader reads the kernel from it) */
+	if (memory < c->payload_base + c->payload_max && memory + pages * PAGE > c->payload_base) {
+		return EFI_INVALID_PARAMETER;
+	}
+	return map_retype(memory, pages, FREEABLE, EfiConventionalMemory) ? EFI_SUCCESS : EFI_NOT_FOUND;
 }
 
 static efi_status bs_get_memory_map(uint64_t *size, efi_memory_descriptor *out, uint64_t *key, uint64_t *desc_size,
