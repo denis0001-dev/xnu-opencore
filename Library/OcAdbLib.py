@@ -42,6 +42,7 @@ class Device:
     def __init__(self, serial: str | None = None):
         self.serial = serial
         self._tools: dict[str, str] = {}
+        self._direct_root_cache: bool | None = None
 
     # --- the tools ---------------------------------------------------------------------------
     def tool(self, name: str) -> str:
@@ -97,11 +98,22 @@ class Device:
     def has_root(self) -> bool:
         return 'uid=0' in self.su('id', 40)
 
+    def direct_root(self) -> bool:
+        """A recovery (or a rooted adbd) runs adb's shell as root with no su binary: commands go out as they are."""
+        if self._direct_root_cache is None:
+            self._direct_root_cache = (self.shell('id -u', 20).strip() == '0'
+                                       and not self.shell('command -v su 2>/dev/null', 20).strip())
+        return self._direct_root_cache
+
     def su(self, command: str, timeout: int = 30) -> str:
         """COMMAND run as root, quoted whole for the phone's shell (a quote or a space in it stays inside su -c)."""
+        if self.direct_root():
+            return self.shell(command, timeout)
         return self.shell(f'su -c {shlex.quote(command)}', timeout)
 
     def su_bytes(self, command: str, timeout: int = 900) -> bytes:
+        if self.direct_root():
+            return self.raw(['exec-out', command], timeout)
         return self.raw(['exec-out', f'su -c {shlex.quote(command)}'], timeout)
 
     def pull(self, remote: str, local: Path, timeout: int = 1800) -> bool:

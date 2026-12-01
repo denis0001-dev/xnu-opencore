@@ -324,7 +324,7 @@ def main(argv=None, device: Device | None = None, ask=input) -> int:
         if a.command == 'devices':
             return devices()
         if a.command == 'dump':
-            props = device.props() if device.state() == 'android' else {}
+            props = device.props() if device.state() in ('android', 'recovery') else {}
             name = OcProfileLib.slug(props.get('ro.product.vendor.device') or props.get('ro.product.device', '')) or 'phone'
             out = a.out or HERE / 'out' / name / 'dump'
             step(f'Dump into {out}')
