@@ -36,7 +36,11 @@ What is per phone is not in the code but in the config block at 0x40 of the imag
 | blue | the page tables made, the MMU on |
 | green | the payload in place, the UEFI tables made |
 | yellow | the loader started (its own screen follows) |
-| red, the whole top | a fault, or a check that failed; on QEMU the reason is on the serial port |
+| red, the whole top | a fault, or a check that failed: the reason is written under the stripes |
+
+Under red stripes OpenDuet writes what stopped it, in capitals, and the value it was looking at: "OPENDUET STOPPED: THE
+PAYLOAD'S PLACE IS NOT FREE RAM ON THIS PHONE, VALUE 0X00000000F0000000". A fault writes its vector, ESR, ELR and FAR.
+On QEMU the same is on the serial port.
 
 `opencore qemu EFI --duet` runs the same image in QEMU (`-kernel`, as ABL starts it), its log on the serial port.
 

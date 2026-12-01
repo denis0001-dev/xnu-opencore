@@ -140,7 +140,7 @@ this terminal.
 | `The bootloader is locked` | unlock it with the maker's tool |
 | only the kernel's text, no boot menu | `./opencore boot EFI --secs 60`, wait for Android, `./opencore log out/NAME`: the whole log |
 | `made by OpenCore 0.1` | `./opencore build out/NAME/dump`: the folder is made again in the new layout |
-| a red screen | OpenDuet stopped; the stripes above it say where. `./opencore qemu out/NAME/EFI --duet` |
+| a red screen | OpenDuet stopped: the reason is written under the stripes. `./opencore qemu out/NAME/EFI --duet` |
 | ABL refuses the image | `./opencore dump --root`, then build again: the stock boot image's device trees |
 | `boot.img missing cmdline or OS version` (a Pixel) | `./opencore dump --root`, or the stock `boot.img` copied to `out/NAME/dump/boot/boot.img`; then build again: its AVB footer is carried over |
 | back to Android | hold power 15 s |

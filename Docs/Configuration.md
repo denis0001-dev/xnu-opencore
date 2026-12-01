@@ -569,7 +569,7 @@ QEMU, its log on the serial port.
 | only the kernel's text, no boot menu | `opencore boot EFI --secs 60`, then `opencore log out/NAME`: the whole log |
 | `does not name the board` | `tools/device.py add EFI/OC/DeviceTree` in HakiOS, build the kernel and loader again |
 | `made by OpenCore 0.1` | `opencore build out/NAME/dump` |
-| a red screen after `fastboot boot` | OpenDuet stopped: the stripes above it say where; `opencore qemu EFI --duet` |
+| a red screen after `fastboot boot` | OpenDuet stopped: the reason is written under the stripes; `opencore qemu EFI --duet` |
 | ABL refuses the image | `opencore dump --root`, then build again: the stock boot image's device trees |
 | back to Android | hold power 15 s |
 
