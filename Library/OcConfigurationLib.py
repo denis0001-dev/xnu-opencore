@@ -328,9 +328,19 @@ def check_files(efi: Path, config: dict) -> tuple[list[str], list[str]]:
     for key, path in paths.items():
         if not (efi / path).is_file():
             errors.append(f'{key}: {path} is missing')
+    commands = ''
     for path in startup_scripts(config):
         if not (efi / path).is_file():
             warnings.append(f'Misc > Tools: {path} is missing')
+        else:
+            commands += (efi / path).read_text(errors='replace')
+    if len(commands.encode()) > 16383:
+        warnings.append(f'Misc > Tools: the startup commands are {len(commands.encode())} bytes; launchd reads 16 KiB '
+                        'of them, the rest is left out')
+    for line in commands.splitlines():
+        if len(line.encode()) > 255:
+            warnings.append(f'Misc > Tools: a command of {len(line.encode())} bytes; launchd runs the first 255')
+            break
     driver, dtb = efi / uefi['Driver'], efi / uefi['DeviceTree']
     if driver.is_file():
         head = driver.read_bytes()[:0x48]

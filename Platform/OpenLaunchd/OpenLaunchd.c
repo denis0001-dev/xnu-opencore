@@ -299,7 +299,7 @@ static unsigned picker(void)
 }
 
 /* --- the start ------------------------------------------------------------------------- */
-static char script[4096];
+static char script[16384];
 
 static unsigned count_commands(char *text)
 {
@@ -424,6 +424,9 @@ void start_with_stack(long *stack)
 	}
 	about();
 	advance();
+	if (scripted >= (long)sizeof(script) - 1) {
+		oc_log("OC/Tools/startup.sh is over 16 KiB: its end is left out", 0);
+	}
 	if (commands_in_script) {
 		oc_log("Running OC/Tools/startup.sh", 0);
 		run_script(script);
