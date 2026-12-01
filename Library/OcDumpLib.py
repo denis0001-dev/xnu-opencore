@@ -287,8 +287,8 @@ class Dump:
 
     # --- all of it ---------------------------------------------------------------------------
     def run(self, root: bool = False, firmware: bool = True) -> Path:
-        if self.device.state() != 'android':
-            raise DeviceError('A dump is read from the phone in Android with USB debugging on')
+        if self.device.state() not in ('android', 'recovery'):
+            raise DeviceError('A dump is read from the phone in Android with USB debugging on, or in a recovery with root')
         if root and not self.device.has_root():
             self.note('root was asked for and is not there (or was refused on the phone): reading without it')
             root = False
