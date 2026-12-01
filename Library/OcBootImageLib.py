@@ -16,6 +16,7 @@ PAYLOAD_MAGIC = 0x50554E58                 # "XNUP"
 PAYLOAD_MAX = 0x04000000                   # the room the UEFI's memory map leaves for a payload
 BASE, KERNEL_OFFSET, RAMDISK_OFFSET, TAGS_OFFSET, DTB_OFFSET = 0x10000000, 0x8000, 0x01000000, 0x100, 0x01F00000
 PAGE = 2048
+PAGES = (2048, 4096, 16384)                # the page sizes ABLs take (header 0 to 2; 3 and 4 are 4096)
 CMDLINE = 'opencore'                       # a boot image's own command line: some bootloaders refuse an empty one
 RAMDISK = b'dummy'                         # a bootloader may refuse an image with no ramdisk; OpenDuet never reads it
 
@@ -71,13 +72,15 @@ def payload_entries(blob: bytes) -> list[tuple[str, bytes]]:
 
 # --- the Android boot image ------------------------------------------------------------------
 def android_image(kernel: bytes, header_version: int = 1, dtb: bytes = b'', os_version: int = 0,
-                  cmdline: str = CMDLINE) -> bytes:
+                  cmdline: str = CMDLINE, page: int = PAGE) -> bytes:
     """An Android boot image, header v0 to v4, as mkbootimg makes it. DTB goes into v2's dtb section; v0 and v1 carry
     the trees appended to the kernel (the caller's), v3 and v4 have none: ABL takes them from vendor_boot.
     OS_VERSION (os_version_of) and CMDLINE fill the header's own; OpenDuet reads neither. (A Pixel's bootloader takes
     the OS version from the AVB footer instead: OcAvbLib.)"""
     if header_version not in (0, 1, 2, 3, 4):
         raise ImageError(f'header version {header_version}: 0 to 4 are made here')
+    if page not in PAGES:
+        raise ImageError(f'page size {page}: one of {", ".join(map(str, PAGES))}')
 
     def pad(data, page):
         return data + b'\0' * (-len(data) % page)
@@ -100,13 +103,13 @@ def android_image(kernel: bytes, header_version: int = 1, dtb: bytes = b'', os_v
         sha.update(dtb)
         sha.update(struct.pack('<I', len(dtb)))
     header = struct.pack('<8s10I16s512s32s1024s', b'ANDROID!', len(kernel), BASE + KERNEL_OFFSET, len(RAMDISK),
-                         BASE + RAMDISK_OFFSET, 0, 0, BASE + TAGS_OFFSET, PAGE, header_version, os_version, b'',
+                         BASE + RAMDISK_OFFSET, 0, 0, BASE + TAGS_OFFSET, page, header_version, os_version, b'',
                          cmdline.encode()[:511], sha.digest(), b'')
     if header_version >= 1:
         header += struct.pack('<IQI', 0, 0, len(header) + 16 + (12 if header_version >= 2 else 0))
     if header_version >= 2:
         header += struct.pack('<IQ', len(dtb), BASE + DTB_OFFSET)
-    return pad(header, PAGE) + pad(kernel, PAGE) + pad(RAMDISK, PAGE) + (pad(dtb, PAGE) if dtb else b'')
+    return pad(header, page) + pad(kernel, page) + pad(RAMDISK, page) + (pad(dtb, page) if dtb else b'')
 
 
 def os_version_of(release: str, patch: str) -> int:
@@ -127,6 +130,16 @@ def stock_os_version(boot_partition_start: bytes) -> int:
         return 0
     version = struct.unpack_from('<I', boot_partition_start, 40)[0]
     return struct.unpack_from('<I', boot_partition_start, 16 if version >= 3 else 44)[0]
+
+
+def stock_page(boot_partition_start: bytes) -> int | None:
+    """The page size of the phone's own boot image (header 0 to 2), or None."""
+    if boot_partition_start[:8] != b'ANDROID!' or len(boot_partition_start) < 44:
+        return None
+    if struct.unpack_from('<I', boot_partition_start, 40)[0] >= 3:
+        return None
+    page = struct.unpack_from('<I', boot_partition_start, 36)[0]
+    return page if page in PAGES else None
 
 
 def header_version(boot_partition_start: bytes) -> int | None:

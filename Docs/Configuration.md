@@ -77,7 +77,7 @@ What validation checks:
 | a key of the wrong type | a key missing (its failsafe is taken), or unknown |
 | `Booter > Fastboot > Product` empty | `Booter > Loader > FramebufferBase` 0 |
 | `OsVersion` 0 with header 3 or 4, and no AVB `os_version` | the same below 3; `Cmdline` empty |
-| `Avb > PartitionSize` not a multiple of 4096 | |
+| `Avb > PartitionSize` not a multiple of 4096; `PageSize` not 2048, 4096 or 16384 | |
 | `HeaderVersion` not 0 to 4 | no `Misc > Tools` entry enabled, or its script missing |
 | `UEFI > PayloadBase` in a reserved region of the phone | `Misc > Boot > Timeout` 0 with the menu shown |
 | `ufs_write` in `boot-args`; `AllowFlashWrite` true | the loader or kernel does not name the board |
@@ -191,7 +191,13 @@ How the phone gets to the loader: which phone, which boot image, which loader.
    **Description**: the boot image header's own command line. OpenDuet does not read it; it is there because some
    bootloaders refuse an image whose command line is empty.
 
-5. **`Avb`**\
+5. **`PageSize`**\
+   **Type**: `plist integer`\
+   **Failsafe**: `2048`\
+   **Description**: the boot image's page size for header 0, 1 and 2: `2048`, `4096` or `16384` (3 and 4 are always
+   4096). `opencore build` takes the phone's own boot image's.
+
+6. **`Avb`**\
    **Type**: `plist dict`\
    **Description**: an Android Verified Boot footer on the image, as `avbtool add_hash_footer` writes it. A bootloader
    that no longer reads the header's `os_version` takes it from here (a Pixel's: its own boot image has the header's

@@ -178,6 +178,7 @@ def profile(dump: Path) -> dict:
         header = stock
     if header.is_file():
         p['boot']['header_version'] = bootimg.header_version(header.read_bytes())
+        p['boot']['page'] = bootimg.stock_page(header.read_bytes())
         p['boot']['os_version'] = bootimg.stock_os_version(header.read_bytes()) or p['boot']['os_version']
     if (dump / 'display.json').is_file():
         p['display'].update(json.loads((dump / 'display.json').read_text()))

@@ -92,7 +92,8 @@ def make_config(p: dict, args: list[str], dtb_from: str, firmware: list[dict]) -
     return {
         'Booter': {
             'Fastboot': {'Product': p['codename'], 'HeaderVersion': header_version(p), 'OsVersion': p['boot']['os_version'],
-                         'Cmdline': OcBootImage.CMDLINE, 'Avb': avb_of(p)},
+                         'Cmdline': OcBootImage.CMDLINE, 'PageSize': p['boot'].get('page') or OcBootImage.PAGE,
+                         'Avb': avb_of(p)},
             'Loader': {'Path': C.LOADER, 'FramebufferBase': p['display'].get('framebuffer', 0)},
         },
         'DeviceTree': {'Board': f'{C.DEVICE_TREE}/board.dts', 'SoC': f'{C.DEVICE_TREE}/soc.dtsi'},

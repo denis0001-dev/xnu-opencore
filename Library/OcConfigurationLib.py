@@ -56,7 +56,7 @@ NEVER = ('ufs_write',)           # the one argument that writes to the phone's s
 SCHEMA = {
     'Booter': {
         'Fastboot': {'Product': (str, ''), 'HeaderVersion': (int, 1), 'OsVersion': (int, 0),
-                     'Cmdline': (str, 'opencore'),
+                     'Cmdline': (str, 'opencore'), 'PageSize': (int, 2048),
                      'Avb': {'Footer': (bool, False), 'PartitionSize': (int, 0), 'Properties': (dict, {}),
                              'KernelCmdline': [(str, '')]}},
         'Loader': {'Path': (str, LOADER), 'FramebufferBase': (int, 0)},
@@ -332,6 +332,8 @@ def check_config(config: dict) -> tuple[list[str], list[str]]:
         errors.append('Booter > Fastboot > Avb > PartitionSize: 0, or the boot partition\'s size (a multiple of 4096)')
     if not fastboot['Cmdline'].strip():
         warnings.append('Booter > Fastboot > Cmdline: empty; a bootloader may refuse the image (a Pixel\'s does)')
+    if fastboot['PageSize'] not in (2048, 4096, 16384):
+        errors.append('Booter > Fastboot > PageSize: 2048, 4096 or 16384')
     if config['Booter']['Fastboot']['HeaderVersion'] not in (0, 1, 2, 3, 4):
         errors.append('Booter > Fastboot > HeaderVersion: 0 to 4')
     for where, path in named_paths(config):

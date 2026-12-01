@@ -96,7 +96,7 @@ def configure(image: bytes, fb: tuple[int, int, int, int] | None, payload_size: 
 
 def boot_image(duet: bytes, payload: bytes, dtb: bytes, fb: tuple[int, int, int, int] | None,
                header_version: int = 1, payload_base: int = PAYLOAD_BASE, os_version: int = 0,
-               cmdline: str = OcBootImageLib.CMDLINE) -> bytes:
+               cmdline: str = OcBootImageLib.CMDLINE, page: int = OcBootImageLib.PAGE) -> bytes:
     """The Android boot image, its kernel gzip(OpenDuet, configured, + the payload). The phone's device trees go
     where its own boot image keeps them: appended to the kernel (v0, v1), the dtb section (v2), or nowhere (v3, v4:
     ABL takes them from the vendor_boot partition)."""
@@ -112,4 +112,4 @@ def boot_image(duet: bytes, payload: bytes, dtb: bytes, fb: tuple[int, int, int,
     if header_version < 2:
         kernel += dtb
     return OcBootImageLib.android_image(kernel, header_version, dtb if header_version == 2 else b'', os_version,
-                                        cmdline)
+                                        cmdline, page)

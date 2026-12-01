@@ -20,6 +20,8 @@
 			<integer>469762439</integer>
 			<key>Cmdline</key>
 			<string>opencore</string>
+			<key>PageSize</key>
+			<integer>2048</integer>
 			<key>Avb</key>
 			<dict>
 				<key>Footer</key>

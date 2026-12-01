@@ -112,11 +112,12 @@ def image_of(efi: Path, payload_blob: bytes, out: Path) -> Path:
         image = OcDuetLib.boot_image((efi / uefi['Driver']).read_bytes(), payload_blob,
                                      dtb.read_bytes() if dtb.is_file() else b'', fb,
                                      config['Booter']['Fastboot']['HeaderVersion'], uefi['PayloadBase'],
-                                     config['Booter']['Fastboot']['OsVersion'], config['Booter']['Fastboot']['Cmdline'])
+                                     config['Booter']['Fastboot']['OsVersion'], config['Booter']['Fastboot']['Cmdline'],
+                                     config['Booter']['Fastboot']['PageSize'])
         avb = config['Booter']['Fastboot']['Avb']
         if avb['Footer']:
             image = OcAvbLib.hash_footer(image, avb['PartitionSize'], avb['Properties'], avb['KernelCmdline'])
-    except (OcDuetLib.DuetError, OcAvbLib.AvbError) as error:
+    except (OcDuetLib.DuetError, OcAvbLib.AvbError, OcBootImageLib.ImageError) as error:
         raise Stop(str(error))
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(image)
