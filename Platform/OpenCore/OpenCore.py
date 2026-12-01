@@ -6,6 +6,7 @@
   opencore devices                  the phones HakiOS has a port for
   opencore dump [--root]            read the phone over adb into out/NAME/dump (read-only on the phone)
   opencore info DUMP                what the dump says: chip, memory, screen, boot, and what is missing
+  opencore info EFI                 the EFI folder in a few lines: the phone, the boot, the payload's parts
   opencore info boot.img            what an image holds: header, OpenDuet's config, payload, device trees, AVB footer
   opencore build DUMP               the EFI folder (out/NAME/EFI) and its OC/config.plist
   opencore validate EFI             the folder held to its config.plist (Utilities/ocvalidate)
@@ -92,6 +93,31 @@ def devices() -> int:
     say('  Any other Snapdragon phone: plug it in and run opencore; OpenDuet boots it, nothing per phone is needed.')
     say('  A MediaTek phone: it is dumped and its port drafted; HakiOS does not boot MediaTek chips yet.')
     return 0
+
+
+def efi_summary(efi: Path) -> list[str]:
+    """An EFI folder in a few lines: the phone, how it is booted, what goes into the payload, whether it is ready."""
+    config = C.load(efi)
+    phone, fastboot, uefi = config['PlatformInfo']['Phone'], config['Booter']['Fastboot'], config['UEFI']
+    lines = [f'{phone["Maker"]} {phone["MarketName"] or phone["Model"]} ({phone["Codename"]}), {phone["SoC"]} '
+             f'{phone["SoCName"]}'.strip(),
+             f'fastboot product {fastboot["Product"]}, header v{fastboot["HeaderVersion"]}, page {fastboot["PageSize"]}, '
+             f'os_version {OcBootImageLib.os_version_text(fastboot["OsVersion"]) or "none"}'
+             + (f', AVB footer ({len(fastboot["Avb"]["Properties"])} properties)' if fastboot['Avb']['Footer'] else ''),
+             f'payload at {uefi["PayloadBase"]:#x}; screen ' + (f'{uefi["Output"]["Width"]}x{uefi["Output"]["Height"]} at '
+                                                                f'{config["Booter"]["Loader"]["FramebufferBase"]:#x}'
+                                                                if config['Booter']['Loader']['FramebufferBase'] else 'none'),
+             'boot-args: ' + ' '.join(C.boot_args(config))]
+    for what, path in (('loader', config['Booter']['Loader']['Path']), ('kernel', config['Kernel']['Path']),
+                       ('RAM disk', config['Kernel']['RamDisk']), ('OpenDuet', uefi['Driver']),
+                       ('device trees', uefi['DeviceTree'])):
+        found = efi / path
+        lines.append(f'  {what:13} ' + (f'{OpenCoreBoot.size_text(found.stat().st_size):10} {path}' if found.is_file()
+                                         else f'{"missing":10} {path}'))
+    errors, warnings = C.validate(efi)
+    lines.append('ready to boot' if not errors else f'not ready: {len(errors)} error(s)'
+                 + (f', {len(warnings)} warning(s)' if warnings else '') + ' (opencore validate EFI)')
+    return lines
 
 
 def stock_image_text(p: dict) -> str:
@@ -278,6 +304,10 @@ def main(argv=None, device: Device | None = None, ask=input) -> int:
             return 0
         if a.command == 'info' and a.path and a.path.is_file():
             for line in OpenCoreBoot.describe(a.path.read_bytes()):
+                say(line)
+            return 0
+        if a.command == 'info' and a.path and (a.path / C.CONFIG).is_file():
+            for line in efi_summary(a.path):
                 say(line)
             return 0
         if a.command == 'info':
