@@ -22,6 +22,13 @@ jobs:
           python -m Platform.OpenCore devices
       - name: Validate the sample config
         run: python Utilities/ocvalidate/ocvalidate.py Docs/Sample.plist
+      - name: A broken config is an error, not a traceback
+        shell: bash
+        run: |
+          printf '<plist><dict><key>x' > broken.plist
+          if python Utilities/ocvalidate/ocvalidate.py broken.plist > out.txt 2>&1; then exit 1; fi
+          cat out.txt
+          grep -q "ERROR" out.txt && ! grep -q Traceback out.txt
       - name: The launcher, run from another folder
         if: runner.os != 'Windows'
         run: |
