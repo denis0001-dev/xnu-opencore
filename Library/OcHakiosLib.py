@@ -50,3 +50,17 @@ def python312() -> str | None:
         if found and subprocess.run([found, '-c', 'import sys; sys.exit(sys.version_info < (3, 12))']).returncode == 0:
             return found
     return None
+
+
+def newer_bash() -> str | None:
+    """A bash of version 4 or newer (macOS's own is 3.2, with which HakiOS's QEMU script fails), or None."""
+    for candidate in ('/opt/homebrew/bin/bash', '/usr/local/bin/bash', shutil.which('bash')):
+        if candidate and Path(candidate).is_file():
+            try:
+                done = subprocess.run([candidate, '-c', 'echo ${BASH_VERSINFO[0]}'], capture_output=True, text=True,
+                                      timeout=10)
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            if done.stdout.strip().isdigit() and int(done.stdout.strip()) >= 4:
+                return candidate
+    return None

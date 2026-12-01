@@ -15,7 +15,7 @@ from pathlib import Path
 
 from Library import OcConfigurationLib as C, OcDuetLib, OcRamDiskLib
 from Library.OcAdbLib import Device
-from Library.OcHakiosLib import find
+from Library.OcHakiosLib import find, newer_bash
 
 from .OpenCoreBoot import (fastboot, fetch_logdump, fits, keep_log, logs_of, pack, payload_of, run_resident,
                            to_bootloader)
@@ -149,8 +149,9 @@ def qemu(efi: Path, screenshot: Path | None = None, typed: str | None = None, un
         if found:
             (shims / name).symlink_to(found)
     # (bash 4 or newer: macOS's own is 3.2, with which the script's empty arrays fail)
-    bash = next((b for b in ('/opt/homebrew/bin/bash', '/usr/local/bin/bash') if Path(b).is_file()),
-                shutil.which('bash') or 'bash')
+    bash = newer_bash()
+    if bash is None:
+        raise Stop('opencore qemu runs HakiOS\'s QEMU script, which needs bash 4 or newer (brew install bash)')
     args = [bash, str(hakios / 'tools/qemu-kernel.sh'), '--ramdisk', str(image),
             '--boot-args', 'rd=md0 console_screen=1 thermal=0' + (' console_scale=2' if scale == 2 else ''),
             '--log', str(logs / 'qemu.log')]

@@ -32,7 +32,6 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -40,27 +39,13 @@ from Library import __version__, OcBootImageLib, OcDuetLib, OcHakiosLib, OcProfi
 from Library import OcConfigurationLib as C
 from Library.OcAdbLib import HELP, Device, DeviceError, find_tool
 from Library.OcDumpLib import Dump
-from Library.OcHakiosLib import find, python312
+from Library.OcHakiosLib import find, newer_bash, python312
 
 from . import OpenCoreBoot, OpenCoreShell
 from .OpenCoreBuild import BuildError, build, teach_hakios
 from .OpenCoreUi import Stop, say, step, yes
 
 HERE = Path(__file__).resolve().parents[2]
-
-
-def newer_bash() -> str | None:
-    """A bash of version 4 or newer (macOS's own is 3.2, with which HakiOS's QEMU script fails), or None."""
-    for candidate in ('/opt/homebrew/bin/bash', '/usr/local/bin/bash', shutil.which('bash')):
-        if candidate and Path(candidate).is_file():
-            try:
-                done = subprocess.run([candidate, '-c', 'echo ${BASH_VERSINFO[0]}'], capture_output=True, text=True,
-                                      timeout=10)
-            except (OSError, subprocess.TimeoutExpired):
-                continue
-            if done.stdout.strip().isdigit() and int(done.stdout.strip()) >= 4:
-                return candidate
-    return None
 
 
 def doctor() -> int:
