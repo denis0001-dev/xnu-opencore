@@ -278,6 +278,7 @@ def to_dts(root: Node) -> str:
 
 # --- what is private in a phone's tree -------------------------------------------------------
 PRIVATE_PROPS = {('', 'serial-number'), ('chosen', 'kaslr-seed'), ('chosen', 'rng-seed')}
+PRIVATE_ANYWHERE = ('local-mac-address', 'mac-address', 'local-bd-address')
 
 
 def scrub(root: Node) -> list[str]:
@@ -298,4 +299,10 @@ def scrub(root: Node) -> list[str]:
         if kept != words:
             chosen.props['bootargs'] = (' '.join(kept)).encode() + b'\0'
             removed.append('/chosen:bootargs (serial and addresses)')
+    # a network part's own address, wherever the tree keeps one (Wi-Fi, Bluetooth, Ethernet nodes)
+    for path, node in root.walk():
+        for name in PRIVATE_ANYWHERE:
+            if name in node.props:
+                del node.props[name]
+                removed.append(f'{path}:{name}')
     return removed
