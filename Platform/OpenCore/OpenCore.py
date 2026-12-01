@@ -218,7 +218,8 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument('--arg', action='append')
     ap.add_argument('--add-board', action='store_true', help='build: a phone HakiOS does not know yet: its package '
                     'into the HakiOS checkout, the kernel and loader built again with it')
-    ap.add_argument('--json', action='store_true', help='info: the profile as JSON')
+    ap.add_argument('--json', action='store_true', help='info: the profile as JSON; validate: the errors and warnings '
+                    'as JSON')
     ap.add_argument('--secs', type=int, help='run, boot: seconds the kernel runs before it comes back to the loader (run: 60); '
                     'qemu --duet --until: seconds to wait for the text (300)')
     return ap
@@ -270,6 +271,10 @@ def main(argv=None, device: Device | None = None, ask=input) -> int:
             step('Validate')
             show_validation(efi)
             return 0
+        if a.command == 'validate' and a.json:
+            errors, warnings = C.validate(need(a.path, 'EFI folder'))
+            print(json.dumps({'ready': not errors, 'errors': errors, 'warnings': warnings}, indent=1))
+            return 1 if errors else 0
         if a.command == 'validate':
             step('Validate')
             return 0 if show_validation(need(a.path, 'EFI folder')) else 1
