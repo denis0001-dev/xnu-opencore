@@ -954,20 +954,55 @@ static efi_status gop_set_mode(efi_gop *self, uint32_t mode)
 	return mode == 0 ? EFI_SUCCESS : EFI_UNSUPPORTED;
 }
 
+/* Blt, as the spec has it: the screen's pixels are BGRx, as a Blt buffer's, so it is copying 32-bit words */
+enum { BltVideoFill, BltVideoToBuffer, BltBufferToVideo, BltVideoToVideo };
+
 static efi_status gop_blt(efi_gop *self, void *buffer, uint32_t op, uint64_t sx, uint64_t sy, uint64_t dx,
     uint64_t dy, uint64_t w, uint64_t h, uint64_t delta)
 {
+	struct duet_config *c = &duet_config;
+	volatile uint32_t *fb = (volatile uint32_t *)(uintptr_t)c->fb_base;
+	uint32_t *blt = buffer;
+	uint64_t stride = c->fb_stride;
+
 	(void)self;
-	(void)buffer;
-	(void)op;
-	(void)sx;
-	(void)sy;
-	(void)dx;
-	(void)dy;
-	(void)w;
-	(void)h;
-	(void)delta;
-	return EFI_UNSUPPORTED;
+	if (fb == NULL || w == 0 || h == 0 || op > BltVideoToVideo || (op != BltVideoToVideo && blt == NULL)) {
+		return EFI_INVALID_PARAMETER;
+	}
+	if (delta == 0) {
+		delta = w * 4;
+	}
+	delta /= 4;                                     /* (bytes a Blt buffer line, said in pixels from here) */
+	if (op == BltVideoToBuffer || op == BltVideoToVideo) {
+		if (sx + w > c->fb_width || sy + h > c->fb_height) {
+			return EFI_INVALID_PARAMETER;
+		}
+	}
+	if (op != BltVideoToBuffer && (dx + w > c->fb_width || dy + h > c->fb_height)) {
+		return EFI_INVALID_PARAMETER;
+	}
+	for (uint64_t y = 0; y < h; y++) {
+		/* (screen to screen upwards in rows when they overlap downwards) */
+		uint64_t row = op == BltVideoToVideo && dy > sy ? h - 1 - y : y;
+		for (uint64_t x = 0; x < w; x++) {
+			uint64_t col = op == BltVideoToVideo && dy == sy && dx > sx ? w - 1 - x : x;
+			switch (op) {
+			case BltVideoFill:
+				fb[(dy + row) * stride + dx + col] = blt[0];
+				break;
+			case BltVideoToBuffer:
+				blt[(dy + row) * delta + dx + col] = fb[(sy + row) * stride + sx + col];
+				break;
+			case BltBufferToVideo:
+				fb[(dy + row) * stride + dx + col] = blt[(sy + row) * delta + sx + col];
+				break;
+			default:
+				fb[(dy + row) * stride + dx + col] = fb[(sy + row) * stride + sx + col];
+				break;
+			}
+		}
+	}
+	return EFI_SUCCESS;
 }
 
 /* --- text: out to the UART, in from nowhere ------------------------------------------------------------------ */
