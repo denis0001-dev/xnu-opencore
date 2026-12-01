@@ -612,14 +612,44 @@ static efi_status bs_get_memory_map(uint64_t *size, efi_memory_descriptor *out, 
 	return EFI_SUCCESS;
 }
 
+/* the pool: small allocations carved from 64 KiB chunks, one chunk at a time for each memory type, so that a
+ * loader's many small allocations cost neither a page nor a memory map descriptor each; large ones are pages */
+#define POOL_CHUNK_PAGES 16
+#define POOL_SMALL (4 * PAGE)
+static struct {
+	uint32_t type;
+	uint64_t at, end;
+} pools[4];
+
 static efi_status bs_allocate_pool(int type, uint64_t size, void **buffer)
 {
-	uint64_t at;
+	uint64_t need = (size + 16 + 15) & ~15ULL, at;
 
-	if (buffer == NULL) {
+	if (buffer == NULL || size > (1ULL << 40)) {
 		return EFI_INVALID_PARAMETER;
 	}
-	if (bs_allocate_pages(AllocateAnyPages, type, (size + 16 + PAGE - 1) / PAGE, &at) != EFI_SUCCESS) {
+	if (need <= POOL_SMALL) {
+		unsigned i, free_slot = 4;
+		for (i = 0; i < 4; i++) {
+			if (pools[i].end && pools[i].type == (uint32_t)type) {
+				break;
+			}
+			if (!pools[i].end && free_slot == 4) {
+				free_slot = i;
+			}
+		}
+		if (i == 4 || pools[i].end - pools[i].at < need) {
+			i = i == 4 ? (free_slot == 4 ? 0 : free_slot) : i;
+			if (bs_allocate_pages(AllocateAnyPages, type, POOL_CHUNK_PAGES, &at) != EFI_SUCCESS) {
+				return EFI_OUT_OF_RESOURCES;
+			}
+			pools[i].type = (uint32_t)type;
+			pools[i].at = at;
+			pools[i].end = at + POOL_CHUNK_PAGES * PAGE;
+		}
+		at = pools[i].at;
+		pools[i].at += need;
+	} else if (bs_allocate_pages(AllocateAnyPages, type, (need + PAGE - 1) / PAGE, &at) != EFI_SUCCESS) {
 		return EFI_OUT_OF_RESOURCES;
 	}
 	*(uint64_t *)(uintptr_t)at = size;
