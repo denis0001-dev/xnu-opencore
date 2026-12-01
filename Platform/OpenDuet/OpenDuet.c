@@ -597,9 +597,12 @@ static efi_status bs_get_memory_map(uint64_t *size, efi_memory_descriptor *out, 
 	if (version) {
 		*version = 1;
 	}
-	if (*size < need || out == NULL) {
+	if (*size < need) {
 		*size = need + 4 * sizeof(efi_memory_descriptor);
 		return EFI_BUFFER_TOO_SMALL;
+	}
+	if (out == NULL) {
+		return EFI_INVALID_PARAMETER;
 	}
 	memcpy(out, map, need);
 	*size = need;
