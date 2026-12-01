@@ -225,6 +225,14 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
+def located(path: Path | None) -> Path | None:
+    """PATH as given, from where opencore was run; a relative one not there but in OpenCore's own folder (out/NAME/...,
+    as HakiOS's tools/opencore.sh gives it) is taken from there."""
+    if path is None or path.is_absolute() or path.exists() or not (HERE / path).exists():
+        return path
+    return HERE / path
+
+
 def need(path: Path | None, what: str) -> Path:
     if path is None or not path.exists():
         raise Stop(f'which {what}? opencore {"build" if what == "dump" else "validate"} PATH ("opencore --help")')
@@ -233,6 +241,7 @@ def need(path: Path | None, what: str) -> Path:
 
 def main(argv=None, device: Device | None = None, ask=input) -> int:
     a = parser().parse_args(argv)
+    a.path = located(a.path)
     device = device or Device(a.serial)
     try:
         if a.command == 'all':

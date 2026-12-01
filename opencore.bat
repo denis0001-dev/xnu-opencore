@@ -1,7 +1,8 @@
 @echo off
 rem HakiOS OpenCore on Windows: double-click, or opencore.bat [command] from a terminal.
 setlocal
-cd /d "%~dp0"
+rem (paths given stay where they were typed: the folder goes on Python's path, the working folder is not changed)
+set "PYTHONPATH=%~dp0;%PYTHONPATH%"
 set PYTHONUTF8=1
 set PY=
 for %%P in ("py -3" "python") do (
