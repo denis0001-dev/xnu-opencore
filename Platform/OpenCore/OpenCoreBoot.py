@@ -21,11 +21,21 @@ from Library.OcAdbLib import HELP, Device
 from .OpenCoreUi import Stop, say, yes
 
 
+def size_text(n: int) -> str:
+    """N bytes said as people read it: 512 bytes, 37 KiB, 96 MiB."""
+    if n < 1024:
+        return f'{n} bytes'
+    if n < 1 << 20:
+        return f'{n / 1024:.0f} KiB'
+    return f'{n / (1 << 20):.1f} MiB'.replace('.0 MiB', ' MiB')
+
+
 def describe(image: bytes) -> list[str]:
     """What a boot image made here holds, line by line: its header, OpenDuet's config, the payload, the device trees,
     the AVB footer (opencore info boot.img)."""
     h = OcBootImageLib.header_of(image)
-    lines = [f'header v{h["version"]}, page {h["page"]}, kernel {h["kernel_size"]} bytes, ramdisk {h["ramdisk_size"]}',
+    lines = [f'header v{h["version"]}, page {h["page"]}, kernel {size_text(h["kernel_size"])}, '
+             f'ramdisk {size_text(h["ramdisk_size"])}, {size_text(len(image))} in all',
              f'os_version {h["os_version"]:#x} ({OcBootImageLib.os_version_text(h["os_version"]) or "none"}), '
              f'cmdline "{h["cmdline"]}"']
     kernel = image[h['page']:h['page'] + h['kernel_size']]
@@ -43,13 +53,13 @@ def describe(image: bytes) -> list[str]:
         return lines + ['the kernel is not OpenDuet']
     (_, version, payload_at, base, room, fb, width, height, stride, bpp, uart,
      flags) = OcDuetLib.CONFIG.unpack_from(inner, OcDuetLib.CONFIG_AT)
-    lines.append(f'OpenDuet config v{version}: payload at +{payload_at:#x} to {base:#x} (room {room >> 20} MiB), '
+    lines.append(f'OpenDuet config v{version}: payload at +{payload_at:#x} to {base:#x} (room {size_text(room)}), '
                  + (f'screen {width}x{height} stride {stride} at {fb:#x}' if fb else 'screen from the device tree')
                  + (f', UART {uart:#x}' if uart else ''))
     if payload_at:
         try:
             for name, data in OcBootImageLib.payload_entries(inner[payload_at:]):
-                shown = data.rstrip(b'\0').decode(errors='replace') if name in ('cmdline', 'usb') else f'{len(data)} bytes'
+                shown = data.rstrip(b'\0').decode(errors='replace') if name in ('cmdline', 'usb') else size_text(len(data))
                 lines.append(f'  {name:12} {shown}')
         except OcBootImageLib.ImageError as error:
             lines.append(f'  payload: {error}')
@@ -60,10 +70,10 @@ def describe(image: bytes) -> list[str]:
     while 0 <= at < len(trees) - 8:
         count += 1
         at = trees.find(OcBootImageLib.DTB_MAGIC, at + int.from_bytes(trees[at + 4:at + 8], 'big'))
-    lines.append(f'device trees: {count} ({len(trees) >> 10} KiB)' if count else 'device trees: none (vendor_boot\'s)')
+    lines.append(f'device trees: {count} ({size_text(len(trees))})' if count else 'device trees: none (vendor_boot\'s)')
     footer = OcAvbLib.read_footer(image)
     if footer:
-        lines.append(f'AVB footer: partition {footer["partition_size"] >> 20} MiB, image {footer["image_size"]} bytes')
+        lines.append(f'AVB footer: partition {size_text(footer["partition_size"])}, image {size_text(footer["image_size"])}')
         lines += [f'  {k} = {v}' for k, v in footer['properties'].items()]
     return lines
 
