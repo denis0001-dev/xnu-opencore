@@ -266,7 +266,15 @@ static int typed_entry(int64_t us)
 			text[i] = '\0';
 		}
 	}
-	return text[0] ? (int)parse_number(text) : 0;
+	if (text[0] == '\0') {
+		return 0;
+	}
+	for (char *p = text; *p; p++) {         /* (not a number: nothing chosen, the count goes on) */
+		if (*p < '0' || *p > '9') {
+			return -1;
+		}
+	}
+	return (int)parse_number(text);
 }
 
 /* OpenCore's builtin picker: the entries, the default first; the one chosen comes back */
