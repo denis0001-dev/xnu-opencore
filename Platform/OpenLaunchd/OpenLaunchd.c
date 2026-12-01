@@ -59,11 +59,6 @@ static long read_file(const char *path, char *out, long size)
 	return got;
 }
 
-static void say_n(uint64_t n)
-{
-	say_number(n);
-}
-
 static void at(unsigned row, unsigned column)
 {
 	char line[32];
@@ -451,5 +446,4 @@ void start_with_stack(long *stack)
 		run(text);
 		say("# ");
 	}
-	(void)say_n;
 }
