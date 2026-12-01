@@ -282,6 +282,9 @@ def check_config(config: dict) -> tuple[list[str], list[str]]:
         warnings.append('Booter > Fastboot > Cmdline: empty; a bootloader may refuse the image (a Pixel\'s does)')
     if config['Booter']['Fastboot']['HeaderVersion'] not in (0, 1, 2, 3, 4):
         errors.append('Booter > Fastboot > HeaderVersion: 0 to 4')
+    for where, path in named_paths(config):
+        if path.startswith(('/', '\\')) or ':' in path[:3] or '..' in path.replace('\\', '/').split('/'):
+            errors.append(f'{where}: {path} is outside the EFI folder; paths are from it (OC/...)')
     output = config['UEFI']['Output']
     if config['Booter']['Loader']['FramebufferBase'] and not (output['Width'] and output['Height']):
         warnings.append('UEFI > Output: no width and height; OpenDuet gives the loader no screen (GOP)')
@@ -292,6 +295,19 @@ def check_config(config: dict) -> tuple[list[str], list[str]]:
     if not startup_scripts(config):
         warnings.append('Misc > Tools: none enabled; the phone goes straight to its shell')
     return errors, warnings
+
+
+def named_paths(config: dict) -> list[tuple[str, str]]:
+    """(where, path) of every path the config names, the empty ones left out."""
+    kernel, uefi = config['Kernel'], config['UEFI']
+    found = [('Booter > Loader > Path', config['Booter']['Loader']['Path']),
+             ('DeviceTree > Board', config['DeviceTree']['Board']), ('DeviceTree > SoC', config['DeviceTree']['SoC']),
+             ('Misc > Debug > Logs', config['Misc']['Debug']['Logs']),
+             ('UEFI > Driver', uefi['Driver']), ('UEFI > DeviceTree', uefi['DeviceTree'])]
+    found += [(f'Kernel > {key}', kernel[key]) for key in ('Path', 'RamDisk', 'RootImage', 'Identity')]
+    found += [(f'Kernel > Firmware[{i}] > Path', f['Path']) for i, f in enumerate(kernel['Firmware'])]
+    found += [(f'Misc > Tools[{i}] > Path', t['Path']) for i, t in enumerate(config['Misc']['Tools'])]
+    return [(where, path) for where, path in found if path]
 
 
 def check_files(efi: Path, config: dict) -> tuple[list[str], list[str]]:
