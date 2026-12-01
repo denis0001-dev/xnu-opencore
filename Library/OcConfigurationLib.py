@@ -155,6 +155,35 @@ def save(efi: Path, config: dict):
         plistlib.dump(config, f, sort_keys=False)
 
 
+def merge(made: dict, current: dict, made_before: dict | None, where: str = '') -> tuple[dict, list[str]]:
+    """A config made again (MADE), with what was changed by hand in CURRENT kept: a value that differs from what the
+    last build made (MADE_BEFORE) was changed by hand, and stays; keys added by hand stay too. Without MADE_BEFORE
+    (a folder from an OpenCore before 0.7.3) nothing can be told apart: MADE is taken. (config, the keys kept)"""
+    if made_before is None:
+        return made, []
+    out, kept = dict(made), []
+    for key, value in current.items():
+        if key == '#Generated':
+            continue
+        path = f'{where} > {key}' if where else key
+        before = made_before.get(key, _ABSENT) if isinstance(made_before, dict) else _ABSENT
+        if key not in made:
+            if before is _ABSENT:
+                out[key] = value                        # (added by hand: kept)
+                kept.append(path)
+        elif isinstance(value, dict) and isinstance(made[key], dict):
+            out[key], more = merge(made[key], value, before if isinstance(before, dict) else {}, path)
+            kept += more
+        elif value != before:
+            out[key] = value
+            if value != made[key]:
+                kept.append(path)
+    return out, kept
+
+
+_ABSENT = object()
+
+
 def record_files(efi: Path, config: dict) -> dict:
     """#Generated > Files: each file's SHA-256 (the logs and the config itself left out), so that validate can tell
     what was changed by hand since."""

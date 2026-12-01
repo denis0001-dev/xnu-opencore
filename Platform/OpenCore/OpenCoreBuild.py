@@ -121,6 +121,11 @@ def make_config(p: dict, args: list[str], dtb_from: str, firmware: list[dict]) -
     }
 
 
+def made_config_of(made: dict) -> dict:
+    """What this build made, kept in #Generated > Config: the next build tells the hand's changes from it."""
+    return {k: v for k, v in made.items() if k != '#Generated'}
+
+
 def build(dump: Path, out: Path, hakios: Path | None = None, kernel: Path | None = None, loader: Path | None = None,
           dtb: Path | None = None, root_image: Path | None = None, identity: Path | None = None,
           args: list[str] | None = None, say=print) -> Path:
@@ -175,7 +180,18 @@ def build(dump: Path, out: Path, hakios: Path | None = None, kernel: Path | None
     args = C.arguments(args or C.DEFAULT_ARGS)
     OcBoardLib.make(p, hakios, dump / 'dtb/android.dts', efi / C.DEVICE_TREE, board_args)
     firmware = group_firmware(dump, efi / C.FIRMWARE)
-    C.save(efi, make_config(p, args, dtb_from, firmware))
+    made = make_config(p, args, dtb_from, firmware)
+    config, kept = made, []
+    if (efi / C.CONFIG).is_file():
+        try:
+            current = C.read(efi / C.CONFIG)
+            config, kept = C.merge(made, current, current.get('#Generated', {}).get('Config'))
+        except C.ConfigError as error:
+            say(f'  note: the config.plist there was not read ({error}); a new one is written')
+    config['#Generated']['Config'] = made_config_of(made)
+    if kept:
+        say('  kept as changed by hand: ' + ', '.join(kept))
+    C.save(efi, config)
     OcRamDiskLib.make(efi, hakios, say=say, search=False)      # (the checkout found above, or none: never another)
     C.refresh_files(efi)
     report = [f'# {p["maker"]} {p["marketname"] or p["model"]} (`{p["codename"]}`)', '',

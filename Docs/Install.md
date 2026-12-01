@@ -96,7 +96,7 @@ On the screen: OpenDuet's stripes at the top (white, blue, green, yellow), the l
 | commands at every start | `EFI/OC/Tools/startup.sh` | `./opencore root EFI` |
 | the board | `EFI/OC/DeviceTree/board.dts` | rebuild the kernel and loader in HakiOS with this package |
 
-[Configuration.md](Configuration.md) has every key. Check after each edit:
+[Configuration.md](Configuration.md) has every key. `opencore build` again keeps your edits. Check after each edit:
 
 ```bash
 ./opencore validate out/NAME/EFI

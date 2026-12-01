@@ -98,7 +98,8 @@ config.plist
   NVRAM           Add > 7C436110-AB2A-4BBB-A880-FE41995C9F82 > boot-args
   PlatformInfo    Generic, Phone
   UEFI            Driver, DeviceTree, DeviceTreeFrom, PayloadBase, Output
-  #Generated      written by opencore build, never read for a boot
+  #Generated      written by opencore build, never read for a boot: the version, the files' SHA-256, and the
+                  config it made (Config), from which the next build tells your changes apart and keeps them
 ```
 
 ## 3. Setup
@@ -578,4 +579,6 @@ QEMU, its log on the serial port.
 - A command at every start: a line in `OC/Tools/startup.sh`, then `opencore root EFI`.
 - Commands once, from the computer: `opencore exec EFI "ls /" "df"`.
 - The menu, the log and the shell without a phone: `opencore qemu EFI`; type a number and Enter to choose.
+- `opencore build` again (a new dump, a new kernel) keeps what you changed in config.plist since the last build,
+  and says which keys; what you did not change is made new from the dump.
 - What a config lacks, before a boot: `python3 Utilities/ocvalidate/ocvalidate.py EFI/OC/config.plist`.
