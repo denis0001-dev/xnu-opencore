@@ -9,7 +9,9 @@ kernel. No Mu-Silicium, nothing per phone, nothing written to the phone: a resta
 """
 from __future__ import annotations
 
+import gzip
 import time
+import zlib
 from pathlib import Path
 
 from Library import OcAvbLib, OcBootImageLib, OcDuetLib
@@ -17,6 +19,53 @@ from Library import OcConfigurationLib as C
 from Library.OcAdbLib import HELP, Device
 
 from .OpenCoreUi import Stop, say, yes
+
+
+def describe(image: bytes) -> list[str]:
+    """What a boot image made here holds, line by line: its header, OpenDuet's config, the payload, the device trees,
+    the AVB footer (opencore info boot.img)."""
+    h = OcBootImageLib.header_of(image)
+    lines = [f'header v{h["version"]}, page {h["page"]}, kernel {h["kernel_size"]} bytes, ramdisk {h["ramdisk_size"]}',
+             f'os_version {h["os_version"]:#x} ({OcBootImageLib.os_version_text(h["os_version"]) or "none"}), '
+             f'cmdline "{h["cmdline"]}"']
+    kernel = image[h['page']:h['page'] + h['kernel_size']]
+    trees = b''
+    if kernel[:2] == b'\x1f\x8b':
+        inflate = zlib.decompressobj(31)
+        try:
+            inner = inflate.decompress(kernel)
+        except zlib.error as error:
+            return lines + [f'the kernel does not inflate: {error}']
+        trees = inflate.unused_data
+    else:
+        inner = kernel
+    if inner[OcDuetLib.CONFIG_AT:OcDuetLib.CONFIG_AT + 4] != b'ODCF':
+        return lines + ['the kernel is not OpenDuet']
+    (_, version, payload_at, base, room, fb, width, height, stride, bpp, uart,
+     flags) = OcDuetLib.CONFIG.unpack_from(inner, OcDuetLib.CONFIG_AT)
+    lines.append(f'OpenDuet config v{version}: payload at +{payload_at:#x} to {base:#x} (room {room >> 20} MiB), '
+                 + (f'screen {width}x{height} stride {stride} at {fb:#x}' if fb else 'screen from the device tree')
+                 + (f', UART {uart:#x}' if uart else ''))
+    if payload_at:
+        try:
+            for name, data in OcBootImageLib.payload_entries(inner[payload_at:]):
+                shown = data.rstrip(b'\0').decode(errors='replace') if name in ('cmdline', 'usb') else f'{len(data)} bytes'
+                lines.append(f'  {name:12} {shown}')
+        except OcBootImageLib.ImageError as error:
+            lines.append(f'  payload: {error}')
+    if h['version'] == 2:
+        trees = OcBootImageLib.stock_dtbs(image)
+    count = 0
+    at = trees.find(OcBootImageLib.DTB_MAGIC)
+    while 0 <= at < len(trees) - 8:
+        count += 1
+        at = trees.find(OcBootImageLib.DTB_MAGIC, at + int.from_bytes(trees[at + 4:at + 8], 'big'))
+    lines.append(f'device trees: {count} ({len(trees) >> 10} KiB)' if count else 'device trees: none (vendor_boot\'s)')
+    footer = OcAvbLib.read_footer(image)
+    if footer:
+        lines.append(f'AVB footer: partition {footer["partition_size"] >> 20} MiB, image {footer["image_size"]} bytes')
+        lines += [f'  {k} = {v}' for k, v in footer['properties'].items()]
+    return lines
 
 
 def payload_of(efi: Path, extra_args: list[str] | None = None, with_loader: bool = True) -> bytes:

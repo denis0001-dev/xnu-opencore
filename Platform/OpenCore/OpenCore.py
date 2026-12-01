@@ -6,6 +6,7 @@
   opencore devices                  the phones HakiOS has a port for
   opencore dump [--root]            read the phone over adb into out/NAME/dump (read-only on the phone)
   opencore info DUMP                what the dump says: chip, memory, screen, boot, and what is missing
+  opencore info boot.img            what an image holds: header, OpenDuet's config, payload, device trees, AVB footer
   opencore build DUMP               the EFI folder (out/NAME/EFI) and its OC/config.plist
   opencore validate EFI             the folder held to its config.plist (Utilities/ocvalidate)
   opencore pack EFI [-o boot.img]   the image fastboot boot takes
@@ -32,7 +33,7 @@ import json
 import sys
 from pathlib import Path
 
-from Library import __version__, OcDuetLib, OcProfileLib, OcRamDiskLib
+from Library import __version__, OcBootImageLib, OcDuetLib, OcProfileLib, OcRamDiskLib
 from Library import OcConfigurationLib as C
 from Library.OcAdbLib import HELP, Device, DeviceError, find_tool
 from Library.OcDumpLib import Dump
@@ -236,6 +237,10 @@ def main(argv=None, device: Device | None = None, ask=input) -> int:
             Dump(device, out, say).run(root=a.root, firmware=not a.no_firmware)
             show(OcProfileLib.profile(out))
             return 0
+        if a.command == 'info' and a.path and a.path.is_file():
+            for line in OpenCoreBoot.describe(a.path.read_bytes()):
+                say(line)
+            return 0
         if a.command == 'info':
             p = OcProfileLib.profile(need(a.path, 'dump'))
             if a.json:
@@ -285,7 +290,7 @@ def main(argv=None, device: Device | None = None, ask=input) -> int:
         if a.command == 'qemu':
             return OpenCoreShell.qemu(need(a.path, 'EFI folder'), a.screenshot,
                                       a.typed.replace(';', '\n') if a.typed else None, a.until, not a.no_picker)
-    except (Stop, DeviceError, BuildError, C.ConfigError, OcDuetLib.DuetError) as why:
+    except (Stop, DeviceError, BuildError, C.ConfigError, OcDuetLib.DuetError, OcBootImageLib.ImageError) as why:
         say(f'\n{why}')
         return 1
     except (KeyboardInterrupt, EOFError):

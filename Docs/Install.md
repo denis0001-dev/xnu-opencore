@@ -75,7 +75,8 @@ driver turned on, so the first boot shows the boot menu and the shell, and the p
 ./opencore boot out/NAME/EFI
 ```
 
-It packs `out/NAME/boot.img`, asks, restarts the phone into fastboot and sends it. Already in fastboot (power off,
+It packs `out/NAME/boot.img`, asks, restarts the phone into fastboot and sends it. `./opencore info out/NAME/boot.img`
+says what an image holds: its header, OpenDuet's config, the payload, the device trees and the AVB footer. Already in fastboot (power off,
 then power + volume down), it boots straight away. By hand:
 
 ```bash
