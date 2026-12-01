@@ -148,7 +148,9 @@ def make(efi: Path, hakios: Path | None, startup: str | None = None, say=print, 
 
 def startup_of(efi: Path, config: dict) -> str:
     """The commands of Misc > Tools' enabled scripts, one after the other."""
-    return ''.join((efi / path).read_text() for path in config_lib.startup_scripts(config) if (efi / path).is_file())
+    texts = [(efi / path).read_text() for path in config_lib.startup_scripts(config) if (efi / path).is_file()]
+    # (each ends its own last line: one script's last command never runs into the next's first)
+    return ''.join(t if t.endswith('\n') or not t else t + '\n' for t in texts)
 
 
 def picker_of(config: dict, show: bool = True) -> tuple[bool, int, bool]:
