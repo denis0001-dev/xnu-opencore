@@ -98,8 +98,10 @@ config.plist
   NVRAM           Add > 7C436110-AB2A-4BBB-A880-FE41995C9F82 > boot-args
   PlatformInfo    Generic, Phone
   UEFI            Driver, DeviceTree, DeviceTreeFrom, PayloadBase, Output
-  #Generated      written by opencore build, never read for a boot: the version, the files' SHA-256, and the
-                  config it made (Config), from which the next build tells your changes apart and keeps them
+  #Generated      written by opencore build, never read for a boot: the version and date (Version, Made), each
+                  file's SHA-256 (Files: validate warns of a file changed since), the config it made (Config) and
+                  the device package's files as it made them (MadeFiles), from which the next build tells your
+                  changes apart and keeps them
 ```
 
 ## 3. Setup
