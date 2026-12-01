@@ -196,7 +196,9 @@ def qemu_duet(efi: Path, until: str | None = None, seconds: int = 300) -> int:
                 say(f'  "{until}" seen after {seconds - int(deadline - time.time())} s; the log: {log}')
                 return 0
             time.sleep(1)
-        say(f'  "{until}" not seen; the log: {log}')
+        say(f'  "{until}" not seen' + ('' if process.poll() is None else ' (QEMU stopped)') + f'; the log: {log}; its end:')
+        for line in ESCAPES.sub('', log.read_text(errors='replace')).splitlines()[-12:]:
+            say('    ' + (line if len(line) <= 150 else line[:147] + '...'))
         return 1
     finally:
         process.kill()
