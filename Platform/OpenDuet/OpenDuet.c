@@ -494,6 +494,26 @@ static void map_insert(uint64_t base, uint64_t pages, uint32_t type)
 	map_key++;
 }
 
+/* neighbours of one type and one attribute, end to end, made one descriptor: the map stays short */
+static void map_merge(void)
+{
+	unsigned out = 0;
+
+	for (unsigned i = 0; i < map_count; i++) {
+		efi_memory_descriptor *last = out ? &map[out - 1] : NULL;
+		if (map[i].pages == 0) {
+			continue;
+		}
+		if (last && last->type == map[i].type && last->attribute == map[i].attribute &&
+		    last->physical_start + last->pages * PAGE == map[i].physical_start) {
+			last->pages += map[i].pages;
+			continue;
+		}
+		map[out++] = map[i];
+	}
+	map_count = out;
+}
+
 /* [base, base + pages) out of the free memory it lies in, given TYPE; 0 if it is not all free */
 static int map_take(uint64_t base, uint64_t pages, uint32_t type)
 {
@@ -523,6 +543,7 @@ static int map_take(uint64_t base, uint64_t pages, uint32_t type)
 			map_insert(base, pages, type);
 		}
 		map_insert(end, after, EfiConventionalMemory);
+		map_merge();
 		map_key++;
 		return 1;
 	}
