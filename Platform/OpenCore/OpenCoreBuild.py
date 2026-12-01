@@ -178,7 +178,16 @@ def build(dump: Path, out: Path, hakios: Path | None = None, kernel: Path | None
     # keeps the board's own arguments, for HakiOS's runs that turn the parts on
     board_args = C.arguments(args or C.DEFAULT_ARGS + p['known'].get('bootargs', []))
     args = C.arguments(args or C.DEFAULT_ARGS)
+    # the package as you changed it is kept; the one made now goes beside it (board.dts.made) to compare
+    package = [f'{C.DEVICE_TREE}/{name}' for name in ('board.dts', 'soc.dtsi')]
+    hand = {path: (efi / path).read_bytes() for path in C.changed_by_hand(efi, package)}
     OcBoardLib.make(p, hakios, dump / 'dtb/android.dts', efi / C.DEVICE_TREE, board_args)
+    for path, text in hand.items():
+        (efi / path).replace(efi / (path + '.made'))
+        (efi / path).write_bytes(text)
+        say(f'  kept as changed by hand: {path} (the one made now: {path}.made)')
+    made_files = {path: C.sha256(efi / (path + '.made') if path in hand else efi / path)
+                  for path in package if (efi / path).is_file()}
     firmware = group_firmware(dump, efi / C.FIRMWARE)
     made = make_config(p, args, dtb_from, firmware)
     config, kept = made, []
@@ -189,6 +198,7 @@ def build(dump: Path, out: Path, hakios: Path | None = None, kernel: Path | None
         except C.ConfigError as error:
             say(f'  note: the config.plist there was not read ({error}); a new one is written')
     config['#Generated']['Config'] = made_config_of(made)
+    config['#Generated']['MadeFiles'] = made_files
     if kept:
         say('  kept as changed by hand: ' + ', '.join(kept))
     C.save(efi, config)

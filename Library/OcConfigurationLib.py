@@ -193,6 +193,19 @@ def record_files(efi: Path, config: dict) -> dict:
     return config
 
 
+def changed_by_hand(efi: Path, paths: list[str]) -> list[str]:
+    """Those of PATHS (from the EFI folder) changed since opencore build wrote them: their SHA-256 is not the one
+    #Generated > Files keeps. A file never recorded is not said to be changed."""
+    try:
+        generated = read(efi / CONFIG).get('#Generated', {})
+    except ConfigError:
+        return []
+    # (MadeFiles: what the build wrote, even where it kept your file; Files: what was there after it)
+    recorded = {**generated.get('Files', {}), **generated.get('MadeFiles', {})}
+    return [path for path in paths if path in recorded and (efi / path).is_file()
+            and sha256(efi / path) != recorded[path]]
+
+
 def refresh_files(efi: Path):
     load(efi)                                   # (only to say what is wrong with the folder)
     save(efi, record_files(efi, read(efi / CONFIG)))

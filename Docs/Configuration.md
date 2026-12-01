@@ -580,5 +580,6 @@ QEMU, its log on the serial port.
 - Commands once, from the computer: `opencore exec EFI "ls /" "df"`.
 - The menu, the log and the shell without a phone: `opencore qemu EFI`; type a number and Enter to choose.
 - `opencore build` again (a new dump, a new kernel) keeps what you changed in config.plist since the last build,
-  and says which keys; what you did not change is made new from the dump.
+  and says which keys; what you did not change is made new from the dump. So does `OC/DeviceTree/board.dts` and
+  `soc.dtsi` changed by hand: they stay, and the ones made now go beside them as `board.dts.made` to compare.
 - What a config lacks, before a boot: `python3 Utilities/ocvalidate/ocvalidate.py EFI/OC/config.plist`.
