@@ -30,32 +30,13 @@ def size_text(n: int) -> str:
     return f'{n / (1 << 20):.1f} MiB'.replace('.0 MiB', ' MiB')
 
 
-def describe(image: bytes) -> list[str]:
-    """What a boot image made here holds, line by line: its header, OpenDuet's config, the payload, the device trees,
-    the AVB footer (opencore info boot.img)."""
-    h = OcBootImageLib.header_of(image)
-    lines = [f'header v{h["version"]}, page {h["page"]}, kernel {size_text(h["kernel_size"])}, '
-             f'ramdisk {size_text(h["ramdisk_size"])}, {size_text(len(image))} in all',
-             f'os_version {h["os_version"]:#x} ({OcBootImageLib.os_version_text(h["os_version"]) or "none"}), '
-             f'cmdline "{h["cmdline"]}"']
-    kernel = image[h['page']:h['page'] + h['kernel_size']]
-    trees = b''
-    if kernel[:2] == b'\x1f\x8b':
-        inflate = zlib.decompressobj(31)
-        try:
-            inner = inflate.decompress(kernel)
-        except zlib.error as error:
-            return lines + [f'the kernel does not inflate: {error}']
-        trees = inflate.unused_data
-    else:
-        inner = kernel
-    if inner[OcDuetLib.CONFIG_AT:OcDuetLib.CONFIG_AT + 4] != b'ODCF':
-        return lines + ['the kernel is not OpenDuet']
+def _duet_lines(inner: bytes) -> list[str]:
+    """OpenDuet's config block and the payload behind it, as describe says them."""
     (_, version, payload_at, base, room, fb, width, height, stride, bpp, uart,
      flags) = OcDuetLib.CONFIG.unpack_from(inner, OcDuetLib.CONFIG_AT)
-    lines.append(f'OpenDuet config v{version}: payload at +{payload_at:#x} to {base:#x} (room {size_text(room)}), '
-                 + (f'screen {width}x{height} stride {stride} at {fb:#x}' if fb else 'screen from the device tree')
-                 + (f', UART {uart:#x}' if uart else ''))
+    lines = [f'OpenDuet config v{version}: payload at +{payload_at:#x} to {base:#x} (room {size_text(room)}), '
+             + (f'screen {width}x{height} stride {stride} at {fb:#x}' if fb else 'screen from the device tree')
+             + (f', UART {uart:#x}' if uart else '')]
     if payload_at:
         try:
             for name, data in OcBootImageLib.payload_entries(inner[payload_at:]):
@@ -63,6 +44,37 @@ def describe(image: bytes) -> list[str]:
                 lines.append(f'  {name:12} {shown}')
         except OcBootImageLib.ImageError as error:
             lines.append(f'  payload: {error}')
+    return lines
+
+
+def describe(image: bytes) -> list[str]:
+    """What a boot image holds, line by line: its header, OpenDuet's config and payload (or what the kernel is, for a
+    stock image), the device trees, the AVB footer (opencore info boot.img)."""
+    h = OcBootImageLib.header_of(image)
+    lines = [f'header v{h["version"]}, page {h["page"]}, kernel {size_text(h["kernel_size"])}, '
+             f'ramdisk {size_text(h["ramdisk_size"])}, {size_text(len(image))} in all',
+             f'os_version {h["os_version"]:#x} ({OcBootImageLib.os_version_text(h["os_version"]) or "none"}), '
+             f'cmdline "{h["cmdline"]}"']
+    kernel = image[h['page']:h['page'] + h['kernel_size']]
+    trees = b''
+    inner = kernel
+    if kernel[:2] == b'\x1f\x8b':
+        inflate = zlib.decompressobj(31)
+        try:
+            inner = inflate.decompress(kernel)
+            trees = inflate.unused_data
+        except zlib.error as error:
+            lines.append(f'the kernel does not inflate: {error}')
+    if inner[OcDuetLib.CONFIG_AT:OcDuetLib.CONFIG_AT + 4] == b'ODCF':
+        lines += _duet_lines(inner)
+    elif inner[56:60] == b'ARMd':
+        # (a stock image: Linux's arm64 Image, its trees after it when they are appended)
+        lines.append('kernel: an arm64 Linux image, not OpenDuet (a stock boot image)')
+        trees = trees or OcBootImageLib.stock_dtbs(image)
+    elif kernel:
+        lines.append('kernel: not OpenDuet, not an arm64 Linux image')
+    else:
+        lines.append('kernel: none (a header 3 or 4 image with its kernel elsewhere)')
     if h['version'] == 2:
         trees = OcBootImageLib.stock_dtbs(image)
     count = 0
@@ -70,11 +82,18 @@ def describe(image: bytes) -> list[str]:
     while 0 <= at < len(trees) - 8:
         count += 1
         at = trees.find(OcBootImageLib.DTB_MAGIC, at + int.from_bytes(trees[at + 4:at + 8], 'big'))
-    lines.append(f'device trees: {count} ({size_text(len(trees))})' if count else 'device trees: none (vendor_boot\'s)')
-    footer = OcAvbLib.read_footer(image)
+    lines.append(f'device trees: {count} ({size_text(len(trees))})' if count else
+                 'device trees: none' + (' (vendor_boot\'s)' if h['version'] >= 3 else ''))
+    try:
+        footer = OcAvbLib.read_footer(image)
+    except OcAvbLib.AvbError as error:
+        return lines + [f'AVB footer: not readable ({error})']
     if footer:
         lines.append(f'AVB footer: partition {size_text(footer["partition_size"])}, image {size_text(footer["image_size"])}')
         lines += [f'  {k} = {v}' for k, v in footer['properties'].items()]
+        lines += [f'  kernel cmdline: {c}' for c in footer['kernel_cmdline']]
+    else:
+        lines.append('AVB footer: none')
     return lines
 
 
