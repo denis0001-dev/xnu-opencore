@@ -1723,11 +1723,14 @@ static const uint8_t *payload_entry(const uint8_t *payload, const char *name, ui
 			break;
 		}
 		at += 24;
+		if (length > end - at) {
+			return NULL;            /* (an entry that runs past the payload's end: a payload cut short) */
+		}
 		if (bytes_same(entry, name, cstrlen(name) + 1)) {
 			*size = length;
 			return payload + at;
 		}
-		at += (length + 15) & ~15U;
+		at += ((uint64_t)length + 15) & ~15ULL;
 	}
 	return NULL;
 }
