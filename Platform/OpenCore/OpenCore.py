@@ -213,7 +213,7 @@ def wizard(a, device: Device, ask) -> int:
     if not reuse_dump(out / 'dump', ask):
         # (asked before su is tried: trying it is what makes Magisk ask on the phone)
         root = a.root or yes(ask, 'Use root, if the phone has it, to read the live device tree, the partitions and the '
-                                  'stock UEFI (read only)?')
+                                  'stock boot image (its device trees and AVB footer; read only)?')
         step(f'Dump into {out / "dump"}')
         Dump(device, out / 'dump', say).run(root=root, firmware=not a.no_firmware)
     p = OcProfileLib.profile(out / 'dump')
