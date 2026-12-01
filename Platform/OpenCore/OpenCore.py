@@ -30,14 +30,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 from pathlib import Path
 
-from Library import __version__, OcBootImageLib, OcDuetLib, OcProfileLib, OcRamDiskLib
+from Library import __version__, OcBootImageLib, OcDuetLib, OcHakiosLib, OcProfileLib, OcRamDiskLib
 from Library import OcConfigurationLib as C
 from Library.OcAdbLib import HELP, Device, DeviceError, find_tool
 from Library.OcDumpLib import Dump
-from Library.OcHakiosLib import find
+from Library.OcHakiosLib import find, python312
 
 from . import OpenCoreBoot, OpenCoreShell
 from .OpenCoreBuild import BuildError, build, teach_hakios
@@ -66,8 +67,17 @@ def doctor() -> int:
     except OcDuetLib.DuetError as error:
         bad += 1
         say(f'  MISSING LLVM      {error}')
+    python = python312()
+    say(f'  {"ok     " if python else "-      "} {"python3":9} {python or "for the RAM disk and HakiOS tools: brew install python@3.12 / sudo apt install python3"}')
+    qemu = find_tool('qemu-system-aarch64') or shutil.which('qemu-system-aarch64')
+    say(f'  {"ok     " if qemu else "-      "} {"qemu":9} {qemu or "only for opencore qemu: brew install qemu / sudo apt install qemu-system-arm"}')
     hakios = find(None)
     say(f'  {"ok     " if hakios else "-      "} HakiOS    {hakios or "no kernel checkout found (--hakios DIR)"}')
+    if hakios:
+        built = OcHakiosLib.parts(hakios, '')
+        for part, how in (('loader', 'arch/arm64/boot/build.sh'), ('kernel', 'kernel/build.sh')):
+            say(f'  {"ok     " if part in built else "MISSING"}   {part:7} {built.get(part) or "not built: " + how}')
+            bad += 0 if part in built else 1
     return 1 if bad else 0
 
 
