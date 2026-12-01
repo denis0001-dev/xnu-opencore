@@ -19,6 +19,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import plistlib
+import re
 from pathlib import Path
 
 from . import OcSocLib as socs
@@ -328,6 +329,11 @@ def check_config(config: dict) -> tuple[list[str], list[str]]:
     for key, value in avb['Properties'].items():
         if not isinstance(value, str):
             errors.append(f'Booter > Fastboot > Avb > Properties > {key}: a string is needed')
+        elif key.endswith('.os_version') and not re.fullmatch(r'\d+(\.\d+){0,2}', value):
+            warnings.append(f'Booter > Fastboot > Avb > Properties > {key}: "{value}"; Android\'s version is A, A.B or '
+                            'A.B.C (13, 14.0.1)')
+        elif key.endswith('.security_patch') and not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):
+            warnings.append(f'Booter > Fastboot > Avb > Properties > {key}: "{value}"; a patch level is YYYY-MM-DD')
     if avb['PartitionSize'] < 0 or avb['PartitionSize'] % 4096:
         errors.append('Booter > Fastboot > Avb > PartitionSize: 0, or the boot partition\'s size (a multiple of 4096)')
     if not fastboot['Cmdline'].strip():
