@@ -101,6 +101,16 @@ class Node:
 
 # --- DTB -> tree -----------------------------------------------------------------------------
 def parse_dtb(blob: bytes) -> Node:
+    """The tree of a DTB. TreeError for anything that is not a whole, well-formed one (never another error)."""
+    try:
+        return _parse_dtb(blob)
+    except (struct.error, ValueError, IndexError) as error:
+        if isinstance(error, TreeError):
+            raise
+        raise TreeError(f'the device tree is cut short or malformed: {error}') from None
+
+
+def _parse_dtb(blob: bytes) -> Node:
     if len(blob) < 40:
         raise TreeError('too short for a device tree')
     magic, total, off_struct, off_strings, _, version, _, _, size_strings, size_struct = struct.unpack_from('>10I', blob)
@@ -136,6 +146,8 @@ def parse_dtb(blob: bytes) -> Node:
             name = strings[name_at:strings.index(b'\0', name_at)].decode('utf-8', 'replace')
             if not stack:
                 raise TreeError('a property outside every node')
+            if at + length > end:
+                raise TreeError(f'property {name} runs past the structure block')
             stack[-1].props[name] = blob[at:at + length]
             at = (at + length + 3) & ~3
         elif token == NOP:
