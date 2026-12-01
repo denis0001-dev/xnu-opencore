@@ -178,6 +178,15 @@ def show_validation(efi: Path) -> bool:
     return not errors
 
 
+def product_names(config: Path) -> list[str]:
+    """The names Booter > Fastboot > Product gives the phone, in a config.plist (none when it cannot be read)."""
+    try:
+        product = C.read(config).get('Booter', {}).get('Fastboot', {}).get('Product', '')
+    except C.ConfigError:
+        return []
+    return [n.strip() for n in product.split(',') if n.strip()] if isinstance(product, str) else []
+
+
 def reuse_dump(dump: Path, ask) -> bool:
     """A dump of this phone already there: used again when asked (reading the phone again takes minutes)."""
     try:
@@ -200,7 +209,7 @@ def wizard(a, device: Device, ask) -> int:
         existing = sorted(out_root.glob('*/EFI/' + C.CONFIG))
         if state == 'fastboot' and existing:
             product = device.getvar('product')
-            match = next((c for c in existing if c.parents[2].name == product), None)
+            match = next((c for c in existing if c.parents[2].name == product or product in product_names(c)), None)
             if match and yes(ask, f'An EFI for {product} is here. Boot it?'):
                 return OpenCoreBoot.boot(device, match.parents[1], ask)
         raise Stop(HELP.get(state, f'the phone is {state}') +
