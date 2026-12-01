@@ -427,6 +427,9 @@ at the bottom, and the shell's `#`. `opencore shell` batches skip the menu.
 ### 8.1 Introduction
 
 A phone has no NVRAM for HakiOS. The section keeps OpenCore's form so that `boot-args` is where it is on a Mac.
+They go to the kernel in the payload, and OpenDuet also serves them as the UEFI variable `boot-args` under Apple's
+GUID, kept in RAM for that boot, as OpenCore's `NVRAM > Add` puts it on a Mac; a UEFI program may set variables of
+its own there, and a restart forgets them.
 
 ### 8.2 Properties
 
