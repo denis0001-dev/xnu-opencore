@@ -94,6 +94,23 @@ def devices() -> int:
     return 0
 
 
+def stock_image_text(p: dict) -> str:
+    """What the phone's own boot image says: its header, page, OS version and AVB footer."""
+    boot = p['boot']
+    if boot.get('header_version') is None and not boot.get('avb'):
+        return 'not read (dump --root, or the stock boot.img at DUMP/boot/boot.img)'
+    parts = []
+    if boot.get('header_version') is not None:
+        parts.append(f'header v{boot["header_version"]}' + (f', page {boot["page"]}' if boot.get('page') else ''))
+    version = OcBootImageLib.os_version_text(boot.get('os_version') or 0)
+    parts.append(f'os_version {version}' if version else 'no os_version')
+    avb = boot.get('avb')
+    if avb:
+        said = avb['properties'].get('com.android.build.boot.os_version')
+        parts.append(f'AVB footer ({len(avb["properties"])} properties' + (f', OS {said}' if said else '') + ')')
+    return ', '.join(parts)
+
+
 def show(p: dict, efi: Path | None = None):
     step(f'{p["maker"]} {p["marketname"] or p["model"]} ({p["codename"]})')
     rows = [('Chip', f'{p["soc"] or "?"} {p["soc_name"]}'.strip() + f'  ({p["soc_from"]})'),
@@ -114,6 +131,7 @@ def show(p: dict, efi: Path | None = None):
                 f'framebuffer {p["display"]["framebuffer"]:#x}' if 'framebuffer' in p['display'] else ''])) or '?'),
             ('Boot', 'OpenDuet, with ' + ('the stock boot image\'s device trees' if p['files'].get('stock_dtb')
                                          else 'the live device tree (dump --root for the stock ones)')),
+            ('Boot image', stock_image_text(p)),
             ('Darwin', f'{p["apple"].get("system", "iOS")} with the files of the {p["apple"]["name"]} '
                        f'({p["apple"]["model"]}), build 24B119')]
     for key, value in rows:
