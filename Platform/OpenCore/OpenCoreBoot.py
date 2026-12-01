@@ -213,6 +213,7 @@ def run_resident(device: Device, efi: Path, secs: int, log: Path) -> tuple[str, 
     payload.write_bytes(payload_of(efi, [f'loader_return_after={secs}', f'epoch={int(time.time())}'], with_loader=False))
     to_bootloader(device, config['Booter']['Fastboot']['Product'])
     say('  starting the loader')
+    fits(device, resident)
     fastboot(device, ['boot', str(resident)], 120, 'fastboot boot')
     wait_for_loader(device, 'The loader did not come up on USB: this UEFI may not give it a USB device (--via logdump, '
                             'root in Android). Hold power 15 s for Android.')
@@ -220,6 +221,7 @@ def run_resident(device: Device, efi: Path, secs: int, log: Path) -> tuple[str, 
     name = config['PlatformInfo']['Phone']['Codename']
     if said and said != name:
         say(f'  warning: the loader took the phone for "{said}", not "{name}"')
+    fits(device, payload)                               # (the loader's own limit, now)
     fastboot(device, ['stage', str(payload)], 300, 'sending the kernel')
     fastboot(device, ['oem', 'run'], 30, 'starting the kernel')
     say(f'  the kernel runs; it comes back in {secs} s')
