@@ -41,6 +41,7 @@ phone: ABL > OpenDuet > loader (its frame) > XNU (its log) > OpenCore's launchd:
 | `opencore devices` | the phones with a known port |
 | `opencore dump [--root]` | the phone into `out/NAME/dump/` (read only) |
 | `opencore info DUMP` | the chip, memory, screen, bootloader, UEFI, and what is missing |
+| `opencore info boot.img` | what an image holds: header, OpenDuet's config, payload, device trees, AVB footer |
 | `opencore build DUMP` | `out/NAME/EFI/` |
 | `opencore validate EFI` | the folder held to its config |
 | `opencore pack EFI` | `out/NAME/boot.img` |
