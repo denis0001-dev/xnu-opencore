@@ -402,8 +402,13 @@ static void read_tree(const uint8_t *dtb)
 	uint8_t node_pl011[16];
 	int depth = -1;
 
+	const uint8_t *end = dtb + be32(dtb + 4);       /* (totalsize: nothing is read past it) */
+
+	if (off_struct >= be32(dtb + 4) || off_strings >= be32(dtb + 4) || off_rsv >= be32(dtb + 4)) {
+		fail("the device tree's header points outside it", be32(dtb + 4));
+	}
 	/* the header's own reservations */
-	for (const uint8_t *r = dtb + off_rsv; ; r += 16) {
+	for (const uint8_t *r = dtb + off_rsv; r + 16 <= end; r += 16) {
 		uint64_t base = cells(r, 2), size = cells(r + 8, 2);
 		if (base == 0 && size == 0) {
 			break;
@@ -413,6 +418,9 @@ static void read_tree(const uint8_t *dtb)
 	addr_cells[0] = 2;
 	size_cells[0] = 1;
 	for (;;) {
+		if (p + 4 > end) {
+			fail("the device tree runs past its end", (uint64_t)(p - dtb));
+		}
 		uint32_t token = be32(p);
 		p += 4;
 		if (token == FDT_BEGIN_NODE) {
@@ -436,7 +444,10 @@ static void read_tree(const uint8_t *dtb)
 			uint32_t len = be32(p), nameoff = be32(p + 4);
 			const uint8_t *value = p + 8;
 			const char *prop = (const char *)strings + nameoff;
-			p += 8 + ((len + 3) & ~3U);
+			if (value + len > end || strings + nameoff >= end) {
+				fail("a device tree property runs past its end", (uint64_t)(p - dtb));
+			}
+			p += 8 + (((uint64_t)len + 3) & ~3ULL);
 			if (depth < 0) {
 				continue;
 			}
