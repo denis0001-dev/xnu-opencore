@@ -9,7 +9,6 @@ kernel. No Mu-Silicium, nothing per phone, nothing written to the phone: a resta
 """
 from __future__ import annotations
 
-import gzip
 import time
 import zlib
 from pathlib import Path
