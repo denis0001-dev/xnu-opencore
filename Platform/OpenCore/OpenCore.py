@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -46,6 +47,20 @@ from .OpenCoreBuild import BuildError, build, teach_hakios
 from .OpenCoreUi import Stop, say, step, yes
 
 HERE = Path(__file__).resolve().parents[2]
+
+
+def newer_bash() -> str | None:
+    """A bash of version 4 or newer (macOS's own is 3.2, with which HakiOS's QEMU script fails), or None."""
+    for candidate in ('/opt/homebrew/bin/bash', '/usr/local/bin/bash', shutil.which('bash')):
+        if candidate and Path(candidate).is_file():
+            try:
+                done = subprocess.run([candidate, '-c', 'echo ${BASH_VERSINFO[0]}'], capture_output=True, text=True,
+                                      timeout=10)
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            if done.stdout.strip().isdigit() and int(done.stdout.strip()) >= 4:
+                return candidate
+    return None
 
 
 def doctor() -> int:
@@ -72,6 +87,9 @@ def doctor() -> int:
     say(f'  {"ok     " if python else "-      "} {"python3":9} {python or "for the RAM disk and HakiOS tools: brew install python@3.12 / sudo apt install python3"}')
     qemu = find_tool('qemu-system-aarch64') or shutil.which('qemu-system-aarch64')
     say(f'  {"ok     " if qemu else "-      "} {"qemu":9} {qemu or "only for opencore qemu: brew install qemu / sudo apt install qemu-system-arm"}')
+    bash = newer_bash()
+    hint = 'only for opencore qemu (the HakiOS script it runs): brew install bash'
+    say(f'  {"ok     " if bash else "-      "} {"bash 4+":9} {bash or hint}')
     hakios = find(None)
     say(f'  {"ok     " if hakios else "-      "} HakiOS    {hakios or "no kernel checkout found (--hakios DIR)"}')
     if hakios:
