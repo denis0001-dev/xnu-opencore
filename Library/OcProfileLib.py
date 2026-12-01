@@ -145,8 +145,12 @@ def profile(dump: Path) -> dict:
         if state:
             p['boot']['verified_boot'] = state.group(1)
     header = dump / 'boot/header.bin'
+    # the os_version a boot image is to carry: the phone's own boot image's, else its Android and security patch
+    p['boot']['os_version'] = bootimg.os_version_of(props.get('ro.build.version.release', ''),
+                                                    props.get('ro.build.version.security_patch', ''))
     if header.is_file():
         p['boot']['header_version'] = bootimg.header_version(header.read_bytes())
+        p['boot']['os_version'] = bootimg.stock_os_version(header.read_bytes()) or p['boot']['os_version']
     if (dump / 'display.json').is_file():
         p['display'].update(json.loads((dump / 'display.json').read_text()))
     if root:

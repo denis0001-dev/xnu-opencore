@@ -16,6 +16,10 @@
 			<string>redwood</string>
 			<key>HeaderVersion</key>
 			<integer>1</integer>
+			<key>OsVersion</key>
+			<integer>469762439</integer>
+			<key>Cmdline</key>
+			<string>opencore</string>
 		</dict>
 		<key>Loader</key>
 		<dict>

@@ -1,4 +1,4 @@
-# HakiOS OpenCore Reference Manual (0.7.0)
+# HakiOS OpenCore Reference Manual (0.7.1)
 
 The configuration of HakiOS OpenCore, laid out as OpenCore's own reference manual is: what each section of
 `config.plist` is for, then each key with its type, its failsafe and what it does. [Sample.plist](Sample.plist) has
@@ -76,6 +76,7 @@ What validation checks:
 | --- | --- |
 | a key of the wrong type | a key missing (its failsafe is taken), or unknown |
 | `Booter > Fastboot > Product` empty | `Booter > Loader > FramebufferBase` 0 |
+| `OsVersion` 0 with header 3 or 4 | `OsVersion` 0 below 3; `Cmdline` empty |
 | `HeaderVersion` not 0 to 4 | no `Misc > Tools` entry enabled, or its script missing |
 | `UEFI > PayloadBase` in a reserved region of the phone | `Misc > Boot > Timeout` 0 with the menu shown |
 | `ufs_write` in `boot-args`; `AllowFlashWrite` true | the loader or kernel does not name the board |
@@ -172,6 +173,20 @@ How the phone gets to the loader: which phone, which boot image, which loader.
    **Description**: the Android boot image header `fastboot boot` is given: `0` to `4`. The phone's own when it is 0,
    1 or 2; else 1, which ABLs of every generation take from `fastboot boot` (the device trees appended to the kernel).
    3 and 4 are made too, for an ABL that takes nothing older; their trees come from the phone's `vendor_boot`.
+
+3. **`OsVersion`**\
+   **Type**: `plist integer`\
+   **Failsafe**: `0` (an error with header 3 or 4, a warning below)\
+   **Description**: the boot image header's `os_version`, as `mkbootimg` packs it: the Android version and its
+   security patch level. `opencore build` takes the phone's own boot image's, else its Android's
+   (`ro.build.version.release`, `ro.build.version.security_patch`). A Pixel's bootloader refuses an image without it:
+   "boot.img missing cmdline or OS version".
+
+4. **`Cmdline`**\
+   **Type**: `plist string`\
+   **Failsafe**: `opencore`\
+   **Description**: the boot image header's own command line. OpenDuet does not read it; it is there because some
+   bootloaders (a Pixel's) refuse an image whose command line is empty.
 
 ### 4.4 Loader Properties
 

@@ -24,6 +24,7 @@ from pathlib import Path
 
 from Library import __version__
 from Library import OcBoardLib, OcDuetLib, OcProfileLib, OcRamDiskLib
+from Library import OcBootImageLib as OcBootImage
 from Library import OcConfigurationLib as C
 from Library.OcHakiosLib import find, first, parts, python312
 
@@ -80,7 +81,8 @@ def make_config(p: dict, args: list[str], dtb_from: str, firmware: list[dict]) -
     screen = OcRamDiskLib.screen_of(p['display'].get('width'), p['display'].get('height'), C.console_scale(args))
     return {
         'Booter': {
-            'Fastboot': {'Product': p['codename'], 'HeaderVersion': header_version(p)},
+            'Fastboot': {'Product': p['codename'], 'HeaderVersion': header_version(p), 'OsVersion': p['boot']['os_version'],
+                         'Cmdline': OcBootImage.CMDLINE},
             'Loader': {'Path': C.LOADER, 'FramebufferBase': p['display'].get('framebuffer', 0)},
         },
         'DeviceTree': {'Board': f'{C.DEVICE_TREE}/board.dts', 'SoC': f'{C.DEVICE_TREE}/soc.dtsi'},

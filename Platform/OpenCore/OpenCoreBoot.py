@@ -52,7 +52,8 @@ def image_of(efi: Path, payload_blob: bytes, out: Path) -> Path:
         dtb = efi / uefi['DeviceTree']
         image = OcDuetLib.boot_image((efi / uefi['Driver']).read_bytes(), payload_blob,
                                      dtb.read_bytes() if dtb.is_file() else b'', fb,
-                                     config['Booter']['Fastboot']['HeaderVersion'], uefi['PayloadBase'])
+                                     config['Booter']['Fastboot']['HeaderVersion'], uefi['PayloadBase'],
+                                     config['Booter']['Fastboot']['OsVersion'], config['Booter']['Fastboot']['Cmdline'])
     except OcDuetLib.DuetError as error:
         raise Stop(str(error))
     out.parent.mkdir(parents=True, exist_ok=True)

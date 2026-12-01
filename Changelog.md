@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+
+- Boot image headers carry an `os_version` and a command line (`Booter > Fastboot > OsVersion`, `Cmdline`): a
+  Pixel's bootloader refused header 3 without them ("boot.img missing cmdline or OS version", a Pixel 4a 5G).
+  `opencore build` takes the os_version from the phone's own boot image, else from its Android and security patch.
+
 ## 0.7.0
 
 - `--add-board` (and the question in `./opencore`): a phone HakiOS has never seen gets its package into the HakiOS

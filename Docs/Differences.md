@@ -94,6 +94,10 @@ Laid out as OpenCorePkg is.
 0, 1 or 2, else 1 (what ABLs of every generation take from `fastboot boot`); 3 and 4 are made too, for an ABL that
 will take nothing older (`Booter > Fastboot > HeaderVersion`). The phone's device trees go where that header keeps
 them: appended to the kernel (0, 1), the dtb section (2), or nowhere (3, 4: ABL takes them from `vendor_boot`).
+The header carries the phone's own `os_version` and a command line of its own, which a Pixel's bootloader asks for.
+
+The image is small (some 7 MiB) beside the stock one (often 64 or 96 MiB): the stock image is padded to its
+partition and carries Android's kernel and ramdisk, while this one carries OpenDuet and the payload only.
 
 ## Safety
 

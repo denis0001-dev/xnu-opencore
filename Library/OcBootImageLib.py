@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import struct
 import zlib
 
@@ -15,6 +16,7 @@ PAYLOAD_MAGIC = 0x50554E58                 # "XNUP"
 PAYLOAD_MAX = 0x04000000                   # the room the UEFI's memory map leaves for a payload
 BASE, KERNEL_OFFSET, RAMDISK_OFFSET, TAGS_OFFSET, DTB_OFFSET = 0x10000000, 0x8000, 0x01000000, 0x100, 0x01F00000
 PAGE = 2048
+CMDLINE = 'opencore'                       # a boot image's own command line: some bootloaders refuse an empty one
 RAMDISK = b'dummy'                         # a bootloader may refuse an image with no ramdisk; OpenDuet never reads it
 
 
@@ -61,9 +63,12 @@ def payload_entries(blob: bytes) -> list[tuple[str, bytes]]:
 
 
 # --- the Android boot image ------------------------------------------------------------------
-def android_image(kernel: bytes, header_version: int = 1, dtb: bytes = b'') -> bytes:
+def android_image(kernel: bytes, header_version: int = 1, dtb: bytes = b'', os_version: int = 0,
+                  cmdline: str = CMDLINE) -> bytes:
     """An Android boot image, header v0 to v4, as mkbootimg makes it. DTB goes into v2's dtb section; v0 and v1 carry
-    the trees appended to the kernel (the caller's), v3 and v4 have none: ABL takes them from vendor_boot."""
+    the trees appended to the kernel (the caller's), v3 and v4 have none: ABL takes them from vendor_boot.
+    OS_VERSION (os_version_of) and CMDLINE fill the header's own: a Pixel's bootloader refuses an image without them
+    ("boot.img missing cmdline or OS version"); OpenDuet reads neither."""
     if header_version not in (0, 1, 2, 3, 4):
         raise ImageError(f'header version {header_version}: 0 to 4 are made here')
 
@@ -71,8 +76,9 @@ def android_image(kernel: bytes, header_version: int = 1, dtb: bytes = b'') -> b
         return data + b'\0' * (-len(data) % page)
     if header_version >= 3:
         # v3/v4: a 4K page, no addresses (ABL places everything), no second stage, no dtb (vendor_boot's)
-        header = struct.pack('<8s4I4I I1536s', b'ANDROID!', len(kernel), len(RAMDISK), 0,
-                             1580 + (4 if header_version == 4 else 0), 0, 0, 0, 0, header_version, b'')
+        header = struct.pack('<8s4I4I I1536s', b'ANDROID!', len(kernel), len(RAMDISK), os_version,
+                             1580 + (4 if header_version == 4 else 0), 0, 0, 0, 0, header_version,
+                             cmdline.encode()[:1535])
         if header_version == 4:
             header += struct.pack('<I', 0)                   # signature_size: unsigned (an unlocked bootloader)
         return pad(header, 4096) + pad(kernel, 4096) + pad(RAMDISK, 4096)
@@ -87,13 +93,33 @@ def android_image(kernel: bytes, header_version: int = 1, dtb: bytes = b'') -> b
         sha.update(dtb)
         sha.update(struct.pack('<I', len(dtb)))
     header = struct.pack('<8s10I16s512s32s1024s', b'ANDROID!', len(kernel), BASE + KERNEL_OFFSET, len(RAMDISK),
-                         BASE + RAMDISK_OFFSET, 0, 0, BASE + TAGS_OFFSET, PAGE, header_version, 0, b'', b'',
-                         sha.digest(), b'')
+                         BASE + RAMDISK_OFFSET, 0, 0, BASE + TAGS_OFFSET, PAGE, header_version, os_version, b'',
+                         cmdline.encode()[:511], sha.digest(), b'')
     if header_version >= 1:
         header += struct.pack('<IQI', 0, 0, len(header) + 16 + (12 if header_version >= 2 else 0))
     if header_version >= 2:
         header += struct.pack('<IQ', len(dtb), BASE + DTB_OFFSET)
     return pad(header, PAGE) + pad(kernel, PAGE) + pad(RAMDISK, PAGE) + (pad(dtb, PAGE) if dtb else b'')
+
+
+def os_version_of(release: str, patch: str) -> int:
+    """The header's os_version, as mkbootimg packs it: Android A.B.C and its security patch level YYYY-MM.
+    0 for what cannot be read."""
+    numbers = [int(n) for n in re.findall(r'\d+', release or '')[:3]] + [0, 0, 0]
+    level = re.match(r'(\d{4})-(\d{2})', patch or '')
+    if not numbers[0] or not level:
+        return 0
+    a, b, c = (min(n, 127) for n in numbers[:3])
+    year, month = int(level.group(1)) - 2000, int(level.group(2))
+    return (a << 14 | b << 7 | c) << 11 | (year & 0x7f) << 4 | (month & 0xf)
+
+
+def stock_os_version(boot_partition_start: bytes) -> int:
+    """The os_version of the phone's own boot image (its first bytes), or 0."""
+    if boot_partition_start[:8] != b'ANDROID!' or len(boot_partition_start) < 48:
+        return 0
+    version = struct.unpack_from('<I', boot_partition_start, 40)[0]
+    return struct.unpack_from('<I', boot_partition_start, 16 if version >= 3 else 44)[0]
 
 
 def header_version(boot_partition_start: bytes) -> int | None:

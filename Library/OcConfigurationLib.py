@@ -54,7 +54,8 @@ NEVER = ('ufs_write',)           # the one argument that writes to the phone's s
 # schema in it; '?' after a name: left out, it is simply not there (no failsafe).
 SCHEMA = {
     'Booter': {
-        'Fastboot': {'Product': (str, ''), 'HeaderVersion': (int, 1)},
+        'Fastboot': {'Product': (str, ''), 'HeaderVersion': (int, 1), 'OsVersion': (int, 0),
+                     'Cmdline': (str, 'opencore')},
         'Loader': {'Path': (str, LOADER), 'FramebufferBase': (int, 0)},
     },
     'DeviceTree': {'Board': (str, f'{DEVICE_TREE}/board.dts'), 'SoC': (str, f'{DEVICE_TREE}/soc.dtsi')},
@@ -259,6 +260,13 @@ def check_config(config: dict) -> tuple[list[str], list[str]]:
         errors.append('Misc > Boot > Timeout: 0 or more seconds')
     elif boot['ShowPicker'] and boot['Timeout'] == 0:
         warnings.append('Misc > Boot > Timeout: 0 waits for a choice; a phone has no keyboard, it will wait for ever')
+    fastboot = config['Booter']['Fastboot']
+    if not fastboot['OsVersion']:
+        (errors if fastboot['HeaderVersion'] >= 3 else warnings).append(
+            'Booter > Fastboot > OsVersion: 0; a bootloader may refuse the image ("missing cmdline or OS version": a '
+            'Pixel\'s does for header 3 and 4). opencore build takes it from the phone\'s boot image or its Android')
+    if not fastboot['Cmdline'].strip():
+        warnings.append('Booter > Fastboot > Cmdline: empty; a bootloader may refuse the image (a Pixel\'s does)')
     if config['Booter']['Fastboot']['HeaderVersion'] not in (0, 1, 2, 3, 4):
         errors.append('Booter > Fastboot > HeaderVersion: 0 to 4')
     output = config['UEFI']['Output']
