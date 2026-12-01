@@ -281,7 +281,9 @@ def main(argv=None, device: Device | None = None, ask=input) -> int:
         if a.command == 'pack':
             efi = need(a.path, 'EFI folder')
             image = OpenCoreBoot.pack(efi, a.out or efi.parent / 'boot.img')
-            say(f'{image}: {image.stat().st_size} bytes')
+            say(f'{image}: {OpenCoreBoot.size_text(image.stat().st_size)}')
+            for line in OpenCoreBoot.describe(image.read_bytes())[:2]:
+                say(f'  {line}')
             return 0
         if a.command == 'boot':
             return OpenCoreBoot.boot(device, need(a.path, 'EFI folder'), ask, a.secs)
