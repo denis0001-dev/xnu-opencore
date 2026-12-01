@@ -131,7 +131,11 @@ def make(efi: Path, hakios: Path | None, startup: str | None = None, say=print, 
         say('  note: no HakiOS checkout: the RAM disk is not made (--hakios DIR)')
         return None
     try:
-        newest = max(f.stat().st_mtime for f in INIT.parent.iterdir() if f.is_file())
+        # (HakiOS's shell, which launchd takes in whole, counts too: a newer one there makes launchd again)
+        sources = [f for f in INIT.parent.iterdir() if f.is_file()]
+        if (hakios / 'tools/qemu-init').is_dir():
+            sources += [f for f in (hakios / 'tools/qemu-init').iterdir() if f.is_file()]
+        newest = max(f.stat().st_mtime for f in sources)
         if not launchd.is_file() or launchd.stat().st_mtime < newest:
             build_launchd(hakios, launchd)
             say(f'  launchd built: {launchd}')
