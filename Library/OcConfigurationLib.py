@@ -42,6 +42,7 @@ UEFI_DIR = 'OC/UEFI'
 DUET = 'OC/UEFI/OpenDuet.bin'
 BOOT_DTB = 'OC/UEFI/device-tree.dtb'
 PAYLOAD_BASE = 0xF0000000           # where HakiOS's loader looks for its payload (its conventions.h)
+PAYLOAD_ROOM = 0x04000000 - 0x1000  # what OpenDuet keeps for it there (OcDuetLib.PAYLOAD_MAX, less its headers)
 LOGS = 'OC/Logs'
 
 # A first boot: the kernel's log and launchd's picker on the screen. thermal=0: HakiOS's thermal limiter is on by
@@ -446,7 +447,15 @@ def check_files(efi: Path, config: dict) -> tuple[list[str], list[str]]:
                         'for a root (opencore root EFI)')
     elif root.stat().st_size > 60 << 20:
         errors.append(f'{root.relative_to(efi)}: over 60 MiB, it does not fit in a boot image')
-    else:
+    # the payload as opencore pack makes it: the loader, the kernel, the RAM disk, behind OpenDuet in 64 MiB
+    parts = [efi / paths['Booter > Loader > Path'], efi / paths['Kernel > Path']] + ([root] if root else [])
+    if root is not None and root == efi / config['Kernel']['RootImage'] and (efi / config['Kernel']['Identity']).is_file():
+        parts.append(efi / config['Kernel']['Identity'])
+    total = sum(p.stat().st_size for p in parts if p.is_file())
+    if total > PAYLOAD_ROOM:
+        errors.append(f'the loader, kernel and RAM disk are {total >> 20} MiB together; OpenDuet keeps '
+                      f'{PAYLOAD_ROOM >> 20} MiB for them')
+    if root is not None and root.stat().st_size <= 60 << 20:
         with open(root, 'rb') as f:
             f.seek(32)
             if f.read(4) != b'NXSB':
