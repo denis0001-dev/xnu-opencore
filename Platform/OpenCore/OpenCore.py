@@ -313,6 +313,8 @@ def need(path: Path | None, what: str) -> Path:
 def main(argv=None, device: Device | None = None, ask=input) -> int:
     a = parser().parse_args(argv)
     a.path = located(a.path)
+    if a.path and a.path.is_file() and a.path.name == 'config.plist' and a.path.parent.name == 'OC':
+        a.path = a.path.parents[1]                  # (EFI/OC/config.plist given: its EFI folder)
     device = device or Device(a.serial)
     try:
         if a.command == 'all':
